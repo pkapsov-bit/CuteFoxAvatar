@@ -1,4 +1,4 @@
-name: Cute Fox Avatar Build
+name: Cute Fox Avatar 3.0 Duo Edition
 
 on:
   push:
@@ -13,7 +13,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
 
     steps:
       - name: Checkout
@@ -34,7 +34,8 @@ jobs:
         run: |
           mkdir -p src/main/java/com/cutefox/avatar
           mkdir -p src/main/resources/META-INF
-          mkdir -p src/main/resources/assets/cutefoxavatar/textures/entity
+          mkdir -p src/main/resources/assets/cutefoxavatar/textures
+          mkdir -p src/main/resources/assets/cutefoxavatar/lang
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
@@ -61,7 +62,7 @@ jobs:
           }
 
           group = 'com.cutefox.avatar'
-          version = '1.0.0'
+          version = '3.0.0'
 
           base {
               archivesName = 'CuteFoxAvatar-Forge-1.20.1'
@@ -101,14 +102,15 @@ jobs:
 
           [[mods]]
           modId="cutefoxavatar"
-          version="1.0.0"
-          displayName="Cute Fox Avatar"
-          displayTest="IGNORE_ALL_VERSION"
+          version="3.0.0"
+          displayName="Cute Fox Avatar - Duo Edition"
           authors="Cute Fox Avatar"
 
           description='''
-          A cute fox player avatar with animated ears,
-          layered clothing, hair and a dynamic tail.
+          Female and male fox avatars.
+          Animated ears, hair and tail.
+          Network synchronization.
+          Shift + G to switch appearance.
           '''
 
           [[dependencies.cutefoxavatar]]
@@ -116,22 +118,36 @@ jobs:
           mandatory=true
           versionRange="[47,48)"
           ordering="NONE"
-          side="CLIENT"
+          side="BOTH"
 
           [[dependencies.cutefoxavatar]]
           modId="minecraft"
           mandatory=true
           versionRange="[1.20.1,1.20.2)"
           ordering="NONE"
-          side="CLIENT"
+          side="BOTH"
           EOF
 
           cat > src/main/resources/pack.mcmeta <<'EOF'
           {
             "pack": {
               "pack_format": 15,
-              "description": "Cute Fox Avatar Resources"
+              "description": "Cute Fox Avatar Duo Edition"
             }
+          }
+          EOF
+
+          cat > src/main/resources/assets/cutefoxavatar/lang/ru_ru.json <<'EOF'
+          {
+            "key.categories.cutefoxavatar": "Cute Fox Avatar",
+            "key.cutefoxavatar.switch": "Сменить пол персонажа"
+          }
+          EOF
+
+          cat > src/main/resources/assets/cutefoxavatar/lang/en_us.json <<'EOF'
+          {
+            "key.categories.cutefoxavatar": "Cute Fox Avatar",
+            "key.cutefoxavatar.switch": "Switch fox appearance"
           }
           EOF
 
@@ -140,15 +156,15 @@ jobs:
           python3 <<'PY'
           import struct
           import zlib
+          from pathlib import Path
 
-          def chunk(kind, data):
+          def chunk(name, data):
               return (
                   struct.pack(">I", len(data))
-                  + kind
+                  + name
                   + data
                   + struct.pack(
-                      ">I",
-                      zlib.crc32(kind + data) & 0xffffffff
+                      ">I", zlib.crc32(name + data) & 0xffffffff
                   )
               )
 
@@ -164,22 +180,19 @@ jobs:
               b"\x89PNG\r\n\x1a\n"
               + chunk(
                   b"IHDR",
-                  struct.pack(">2I5B", w,h,8,6,0,0,0)
+                  struct.pack(">2I5B", w, h, 8, 6, 0, 0, 0)
               )
               + chunk(b"IDAT", zlib.compress(raw))
               + chunk(b"IEND", b"")
           )
 
-          path = (
+          Path(
               "src/main/resources/assets/"
-              "cutefoxavatar/textures/entity/white.png"
-          )
-
-          with open(path, "wb") as f:
-              f.write(png)
+              "cutefoxavatar/textures/white.png"
+          ).write_bytes(png)
           PY
 
-      - name: Create main mod class
+      - name: Create main mod
         run: |
           cat > src/main/java/com/cutefox/avatar/CuteFoxAvatar.java <<'EOF'
           package com.cutefox.avatar;
@@ -192,11 +205,357 @@ jobs:
               public static final String MOD_ID = "cutefoxavatar";
 
               public CuteFoxAvatar() {
+                  FoxNetwork.register();
               }
           }
           EOF
 
-      - name: Create physics engine
+      - name: Create multiplayer synchronization
+        run: |
+          cat > src/main/java/com/cutefox/avatar/FoxNetwork.java <<'EOF'
+          package com.cutefox.avatar;
+
+          import net.minecraft.network.FriendlyByteBuf;
+          import net.minecraft.resources.ResourceLocation;
+          import net.minecraft.server.level.ServerPlayer;
+
+          import net.minecraftforge.network.NetworkDirection;
+          import net.minecraftforge.network.NetworkEvent;
+          import net.minecraftforge.network.NetworkRegistry;
+          import net.minecraftforge.network.PacketDistributor;
+          import net.minecraftforge.network.simple.SimpleChannel;
+
+          import java.util.HashMap;
+          import java.util.Map;
+          import java.util.Optional;
+          import java.util.UUID;
+          import java.util.function.Supplier;
+
+          public final class FoxNetwork {
+
+              private static final String VERSION = "3";
+
+              private static final String DATA_KEY =
+                  "CuteFoxAvatarMale";
+
+              public static final SimpleChannel CHANNEL =
+                  NetworkRegistry.newSimpleChannel(
+                      new ResourceLocation(
+                          CuteFoxAvatar.MOD_ID,
+                          "network"
+                      ),
+                      () -> VERSION,
+                      VERSION::equals,
+                      VERSION::equals
+                  );
+
+              public static final Map<UUID, Boolean> CLIENT_STYLES =
+                  new HashMap<>();
+
+              public static void register() {
+
+                  CHANNEL.registerMessage(
+                      0,
+                      SetStyle.class,
+                      SetStyle::encode,
+                      SetStyle::decode,
+                      SetStyle::handle,
+                      Optional.of(NetworkDirection.PLAY_TO_SERVER)
+                  );
+
+                  CHANNEL.registerMessage(
+                      1,
+                      SyncStyle.class,
+                      SyncStyle::encode,
+                      SyncStyle::decode,
+                      SyncStyle::handle,
+                      Optional.of(NetworkDirection.PLAY_TO_CLIENT)
+                  );
+              }
+
+              public static void sendStyle(boolean male) {
+                  CHANNEL.sendToServer(new SetStyle(male));
+              }
+
+              public static boolean isMale(UUID uuid) {
+                  return CLIENT_STYLES.getOrDefault(uuid, false);
+              }
+
+              public record SetStyle(boolean male) {
+
+                  public static void encode(
+                      SetStyle message,
+                      FriendlyByteBuf buffer
+                  ) {
+                      buffer.writeBoolean(message.male());
+                  }
+
+                  public static SetStyle decode(
+                      FriendlyByteBuf buffer
+                  ) {
+                      return new SetStyle(buffer.readBoolean());
+                  }
+
+                  public static void handle(
+                      SetStyle message,
+                      Supplier<NetworkEvent.Context> supplier
+                  ) {
+
+                      NetworkEvent.Context context = supplier.get();
+
+                      context.enqueueWork(() -> {
+
+                          ServerPlayer sender = context.getSender();
+
+                          if (sender == null
+                              || sender.getServer() == null) {
+                              return;
+                          }
+
+                          sender.getPersistentData().putBoolean(
+                              DATA_KEY,
+                              message.male()
+                          );
+
+                          CHANNEL.send(
+                              PacketDistributor.ALL.noArg(),
+                              new SyncStyle(
+                                  sender.getUUID(),
+                                  message.male()
+                              )
+                          );
+
+                          for (ServerPlayer other :
+                              sender.getServer()
+                                  .getPlayerList()
+                                  .getPlayers()) {
+
+                              if (other == sender) {
+                                  continue;
+                              }
+
+                              boolean male =
+                                  other.getPersistentData()
+                                      .getBoolean(DATA_KEY);
+
+                              CHANNEL.send(
+                                  PacketDistributor.PLAYER.with(
+                                      () -> sender
+                                  ),
+                                  new SyncStyle(
+                                      other.getUUID(),
+                                      male
+                                  )
+                              );
+                          }
+                      });
+
+                      context.setPacketHandled(true);
+                  }
+              }
+
+              public record SyncStyle(UUID uuid, boolean male) {
+
+                  public static void encode(
+                      SyncStyle message,
+                      FriendlyByteBuf buffer
+                  ) {
+                      buffer.writeUUID(message.uuid());
+                      buffer.writeBoolean(message.male());
+                  }
+
+                  public static SyncStyle decode(
+                      FriendlyByteBuf buffer
+                  ) {
+                      return new SyncStyle(
+                          buffer.readUUID(),
+                          buffer.readBoolean()
+                      );
+                  }
+
+                  public static void handle(
+                      SyncStyle message,
+                      Supplier<NetworkEvent.Context> supplier
+                  ) {
+
+                      NetworkEvent.Context context = supplier.get();
+
+                      context.enqueueWork(() ->
+                          CLIENT_STYLES.put(
+                              message.uuid(),
+                              message.male()
+                          )
+                      );
+
+                      context.setPacketHandled(true);
+                  }
+              }
+          }
+          EOF
+
+      - name: Create Shift G controls
+        run: |
+          cat > src/main/java/com/cutefox/avatar/FoxControls.java <<'EOF'
+          package com.cutefox.avatar;
+
+          import com.mojang.blaze3d.platform.InputConstants;
+
+          import net.minecraft.client.KeyMapping;
+          import net.minecraft.client.Minecraft;
+          import net.minecraft.client.player.LocalPlayer;
+
+          import net.minecraft.network.chat.Component;
+
+          import net.minecraftforge.api.distmarker.Dist;
+          import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+          import net.minecraftforge.client.settings.KeyConflictContext;
+          import net.minecraftforge.client.settings.KeyModifier;
+
+          import net.minecraftforge.event.TickEvent;
+          import net.minecraftforge.eventbus.api.SubscribeEvent;
+          import net.minecraftforge.fml.common.Mod;
+          import net.minecraftforge.fml.loading.FMLPaths;
+
+          import org.lwjgl.glfw.GLFW;
+
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.io.IOException;
+
+          @Mod.EventBusSubscriber(
+              modid = CuteFoxAvatar.MOD_ID,
+              value = Dist.CLIENT,
+              bus = Mod.EventBusSubscriber.Bus.MOD
+          )
+          public final class FoxControls {
+
+              public static final KeyMapping SWITCH =
+                  new KeyMapping(
+                      "key.cutefoxavatar.switch",
+                      KeyConflictContext.IN_GAME,
+                      KeyModifier.SHIFT,
+                      InputConstants.Type.KEYSYM,
+                      GLFW.GLFW_KEY_G,
+                      "key.categories.cutefoxavatar"
+                  );
+
+              private static final Path FILE =
+                  FMLPaths.CONFIGDIR.get()
+                      .resolve("cutefoxavatar-style.txt");
+
+              @SubscribeEvent
+              public static void register(
+                  RegisterKeyMappingsEvent event
+              ) {
+                  event.register(SWITCH);
+              }
+
+              public static boolean load() {
+                  try {
+                      return Files.exists(FILE)
+                          && Files.readString(FILE)
+                              .trim()
+                              .equalsIgnoreCase("male");
+                  } catch (IOException ignored) {
+                      return false;
+                  }
+              }
+
+              public static void save(boolean male) {
+                  try {
+                      Files.createDirectories(FILE.getParent());
+
+                      Files.writeString(
+                          FILE,
+                          male ? "male" : "female"
+                      );
+                  } catch (IOException ignored) {
+                  }
+              }
+
+              @Mod.EventBusSubscriber(
+                  modid = CuteFoxAvatar.MOD_ID,
+                  value = Dist.CLIENT,
+                  bus = Mod.EventBusSubscriber.Bus.FORGE
+              )
+              public static final class Events {
+
+                  private static LocalPlayer previousPlayer;
+                  private static boolean male;
+                  private static int cooldown;
+
+                  @SubscribeEvent
+                  public static void tick(
+                      TickEvent.ClientTickEvent event
+                  ) {
+
+                      if (event.phase != TickEvent.Phase.END) {
+                          return;
+                      }
+
+                      Minecraft mc = Minecraft.getInstance();
+
+                      if (mc.player == null
+                          || mc.level == null
+                          || mc.getConnection() == null) {
+
+                          previousPlayer = null;
+                          FoxNetwork.CLIENT_STYLES.clear();
+                          return;
+                      }
+
+                      if (previousPlayer != mc.player) {
+
+                          previousPlayer = mc.player;
+
+                          male = load();
+
+                          FoxNetwork.CLIENT_STYLES.put(
+                              mc.player.getUUID(),
+                              male
+                          );
+
+                          FoxNetwork.sendStyle(male);
+                      }
+
+                      if (cooldown > 0) {
+                          cooldown--;
+                      }
+
+                      while (SWITCH.consumeClick()) {
+
+                          if (cooldown > 0 || mc.screen != null) {
+                              continue;
+                          }
+
+                          cooldown = 10;
+
+                          male = !male;
+
+                          save(male);
+
+                          FoxNetwork.CLIENT_STYLES.put(
+                              mc.player.getUUID(),
+                              male
+                          );
+
+                          FoxNetwork.sendStyle(male);
+
+                          mc.player.displayClientMessage(
+                              Component.literal(
+                                  male
+                                      ? "§bЛис §7— мужской образ"
+                                      : "§dЛисичка §7— женский образ"
+                              ),
+                              true
+                          );
+                      }
+                  }
+              }
+          }
+          EOF
+
+      - name: Create optimized physics
         run: |
           cat > src/main/java/com/cutefox/avatar/FoxPhysics.java <<'EOF'
           package com.cutefox.avatar;
@@ -220,12 +579,12 @@ jobs:
           )
           public final class FoxPhysics {
 
-              public static final int COUNT = 8;
-
               private static final Map<
                   AbstractClientPlayer,
                   FoxPhysics
               > STATES = new WeakHashMap<>();
+
+              public static final int COUNT = 8;
 
               public final float[] yaw = new float[COUNT];
               public final float[] pitch = new float[COUNT];
@@ -236,22 +595,40 @@ jobs:
               private final float[] yawSpeed = new float[COUNT];
               private final float[] pitchSpeed = new float[COUNT];
 
-              public float ears;
-              public float oldEars;
-              public float earSpeed;
+              public final float[] ear = new float[2];
+              public final float[] oldEar = new float[2];
+
+              private final float[] earSpeed = new float[2];
+
+              public final float[] flex = new float[2];
+              public final float[] oldFlex = new float[2];
+
+              private final float[] flexSpeed = new float[2];
 
               public float hair;
               public float oldHair;
-              public float hairSpeed;
 
               public float bounce;
               public float oldBounce;
-              public float bounceSpeed;
 
-              private float lastBodyYaw;
+              public float drop;
+              public float oldDrop;
+
+              public float back;
+              public float oldBack;
+
+              private float dropSpeed;
+              private float backSpeed;
+              private float hairSpeed;
+              private float bounceSpeed;
+
               private double lastX;
               private double lastY;
               private double lastZ;
+
+              private float lastYaw;
+              private float lastHead;
+              private float lastVertical;
 
               private boolean initialized;
 
@@ -265,16 +642,17 @@ jobs:
               }
 
               @SubscribeEvent
-              public static void clientTick(
+              public static void tick(
                   TickEvent.ClientTickEvent event
               ) {
+
                   if (event.phase != TickEvent.Phase.END) {
                       return;
                   }
 
                   Minecraft mc = Minecraft.getInstance();
 
-                  if (mc.level == null) {
+                  if (mc.level == null || mc.player == null) {
                       STATES.clear();
                       return;
                   }
@@ -284,19 +662,28 @@ jobs:
                   }
 
                   for (AbstractClientPlayer player :
-                       mc.level.players()) {
+                      mc.level.players()) {
 
-                      get(player).update(player);
+                      if (player.distanceToSqr(mc.player)
+                          <= 1024.0D) {
+
+                          get(player).update(player);
+                      }
                   }
               }
 
-              private void update(AbstractClientPlayer player) {
+              private void update(
+                  AbstractClientPlayer player
+              ) {
 
                   if (!initialized) {
+
                       lastX = player.getX();
                       lastY = player.getY();
                       lastZ = player.getZ();
-                      lastBodyYaw = player.yBodyRot;
+
+                      lastYaw = player.yBodyRot;
+                      lastHead = player.getYHeadRot();
 
                       for (int i = 0; i < COUNT; i++) {
                           pitch[i] = 30.0F - i * 6.0F;
@@ -306,9 +693,10 @@ jobs:
                       initialized = true;
                   }
 
-                  oldEars = ears;
                   oldHair = hair;
                   oldBounce = bounce;
+                  oldDrop = drop;
+                  oldBack = back;
 
                   System.arraycopy(yaw, 0, oldYaw, 0, COUNT);
                   System.arraycopy(pitch, 0, oldPitch, 0, COUNT);
@@ -318,124 +706,212 @@ jobs:
                   double dz = player.getZ() - lastZ;
 
                   float speed = Mth.clamp(
-                      (float) Math.sqrt(dx * dx + dz * dz)
+                      (float)Math.sqrt(dx * dx + dz * dz)
                           * 5.0F,
-                      0.0F,
-                      1.0F
+                      0, 1
                   );
 
                   float vertical = Mth.clamp(
-                      (float) dy,
+                      (float)dy,
                       -0.8F,
                       0.8F
                   );
 
                   float turn = Mth.clamp(
+                      Mth.wrapDegrees(player.yBodyRot - lastYaw),
+                      -40, 40
+                  );
+
+                  float headTurn = Mth.clamp(
                       Mth.wrapDegrees(
-                          player.yBodyRot - lastBodyYaw
+                          player.getYHeadRot() - lastHead
                       ),
-                      -40.0F,
-                      40.0F
+                      -40, 40
+                  );
+
+                  float impact = Mth.clamp(
+                      vertical - lastVertical,
+                      -0.85F,
+                      0.85F
                   );
 
                   lastX = player.getX();
                   lastY = player.getY();
                   lastZ = player.getZ();
-                  lastBodyYaw = player.yBodyRot;
+
+                  lastYaw = player.yBodyRot;
+                  lastHead = player.getYHeadRot();
+                  lastVertical = vertical;
 
                   float time = player.tickCount;
 
-                  // Animated fox ears
+                  // Crouching
 
-                  float targetEars =
+                  float targetDrop =
                       player.isCrouching()
                       && !player.isPassenger()
                       ? 1.0F : 0.0F;
 
-                  earSpeed += (targetEars - ears) * 0.32F;
-                  earSpeed *= 0.60F;
-                  ears += earSpeed;
+                  dropSpeed += (targetDrop - drop) * 0.36F;
+                  dropSpeed *= 0.58F;
 
-                  ears = Mth.clamp(
-                      ears, -0.04F, 1.04F
+                  drop = Mth.clamp(
+                      drop + dropSpeed,
+                      -0.035F,
+                      1.035F
                   );
 
-                  // Hair inertia
+                  // Ear backward motion
 
-                  float targetHair = -turn * 0.35F;
+                  float targetBack =
+                      speed * 9.0F
+                      + (player.isSprinting() ? 12.0F : 0)
+                      + vertical * 16.0F;
+
+                  backSpeed += (targetBack - back) * 0.27F;
+                  backSpeed *= 0.65F;
+
+                  back = Mth.clamp(
+                      back + backSpeed,
+                      -18.0F, 35.0F
+                  );
+
+                  // Independent ear springs
+
+                  for (int i = 0; i < 2; i++) {
+
+                      oldEar[i] = ear[i];
+                      oldFlex[i] = flex[i];
+
+                      float side = i == 0 ? -1 : 1;
+
+                      float idle =
+                          Mth.sin(time * 0.09F + i * 1.5F)
+                          * 1.10F;
+
+                      float walking =
+                          Mth.sin(time * 0.55F + i * 0.6F)
+                          * speed * 3.8F;
+
+                      int phase = Math.floorMod(
+                          player.tickCount
+                          + i * 83
+                          + player.getId() * 17,
+                          187
+                      );
+
+                      float twitch = phase < 8
+                          ? Mth.sin(phase * 0.45F) * 9.0F
+                          : 0.0F;
+
+                      float wanted =
+                          4.0F
+                          + drop * 86.0F
+                          + idle
+                          + walking
+                          + twitch
+                          - headTurn * side * 0.20F
+                          + impact * 23.0F;
+
+                      earSpeed[i] +=
+                          (wanted - ear[i])
+                          * (i == 0 ? 0.37F : 0.34F);
+
+                      earSpeed[i] *= 0.59F;
+
+                      ear[i] = Mth.clamp(
+                          ear[i] + earSpeed[i],
+                          -8.0F,
+                          104.0F
+                      );
+
+                      float flexTarget =
+                          -earSpeed[i] * 0.034F
+                          + impact * 0.6F
+                          + idle * 0.04F;
+
+                      flexSpeed[i] +=
+                          (flexTarget - flex[i]) * 0.32F;
+
+                      flexSpeed[i] *= 0.66F;
+
+                      flex[i] = Mth.clamp(
+                          flex[i] + flexSpeed[i],
+                          -0.48F,
+                          0.55F
+                      );
+                  }
+
+                  // Hair
 
                   hairSpeed +=
-                      (targetHair - hair) * 0.30F;
+                      (-headTurn * 0.34F - hair) * 0.30F;
 
                   hairSpeed *= 0.66F;
 
                   hair = Mth.clamp(
                       hair + hairSpeed,
-                      -14.0F,
-                      14.0F
+                      -15.0F,
+                      15.0F
                   );
 
-                  float targetBounce =
-                      vertical * 17.0F
-                      + Mth.sin(time * 0.6F)
-                      * speed * 2.5F;
+                  float wantedBounce =
+                      vertical * 15.0F
+                      + Mth.sin(time * 0.65F)
+                      * speed * 2.50F;
 
                   bounceSpeed +=
-                      (targetBounce - bounce) * 0.28F;
+                      (wantedBounce - bounce) * 0.27F;
 
                   bounceSpeed *= 0.65F;
 
                   bounce = Mth.clamp(
                       bounce + bounceSpeed,
-                      -12.0F,
-                      12.0F
+                      -12.0F, 12.0F
                   );
 
-                  // Dynamic eight-segment tail
-
-                  float wag =
-                      Mth.sin(time * 0.095F) * 12.0F;
-
-                  wag += Mth.sin(time * 0.36F)
-                      * speed * 13.0F;
+                  // Eight-segment tail
 
                   float targetYaw =
-                      wag - turn * 1.3F;
+                      Mth.sin(time * 0.095F) * 12.0F
+                      + Mth.sin(time * 0.36F)
+                      * speed * 12.0F
+                      - turn * 1.25F;
 
                   float targetPitch =
-                      32.0F
-                      - speed * 19.0F
-                      + vertical * 32.0F;
+                      31.0F
+                      - speed * 18.0F
+                      + vertical * 30.0F;
 
                   if (player.isCrouching()) {
-                      targetPitch += 8.0F;
+                      targetPitch += 6.0F;
                   }
 
                   if (player.isSwimming()) {
-                      targetPitch = 1.0F;
+                      targetPitch = 0;
                       targetYaw =
-                          Mth.sin(time * 0.4F) * 22.0F;
+                          Mth.sin(time * 0.42F) * 22.0F;
                   }
 
                   for (int i = COUNT - 1; i >= 0; i--) {
 
                       float wantedYaw = i == 0
-                          ? targetYaw
-                          : yaw[i - 1];
+                          ? targetYaw : yaw[i - 1];
 
                       float wantedPitch = i == 0
                           ? targetPitch
                           : pitch[i - 1] - 6.0F;
 
-                      float spring =
+                      float stiffness =
                           0.35F - i * 0.012F;
 
                       yawSpeed[i] +=
-                          (wantedYaw - yaw[i]) * spring;
+                          (wantedYaw - yaw[i])
+                          * stiffness;
 
                       pitchSpeed[i] +=
                           (wantedPitch - pitch[i])
-                          * spring;
+                          * stiffness;
 
                       yawSpeed[i] *= 0.61F;
                       pitchSpeed[i] *= 0.61F;
@@ -456,7 +932,7 @@ jobs:
           }
           EOF
 
-      - name: Create player renderer
+      - name: Create avatar renderer
         run: |
           cat > src/main/java/com/cutefox/avatar/FoxLayer.java <<'EOF'
           package com.cutefox.avatar;
@@ -465,6 +941,7 @@ jobs:
           import com.mojang.blaze3d.vertex.VertexConsumer;
           import com.mojang.math.Axis;
 
+          import net.minecraft.client.Minecraft;
           import net.minecraft.client.model.PlayerModel;
           import net.minecraft.client.model.geom.ModelPart;
           import net.minecraft.client.model.geom.PartPose;
@@ -482,10 +959,9 @@ jobs:
           import net.minecraft.client.renderer.entity.layers.RenderLayer;
 
           import net.minecraft.client.renderer.texture.OverlayTexture;
-
           import net.minecraft.resources.ResourceLocation;
-          import net.minecraft.util.Mth;
 
+          import net.minecraft.util.Mth;
           import net.minecraft.world.entity.EquipmentSlot;
 
           import net.minecraftforge.api.distmarker.Dist;
@@ -506,35 +982,60 @@ jobs:
               private static final ResourceLocation TEXTURE =
                   new ResourceLocation(
                       "cutefoxavatar",
-                      "textures/entity/white.png"
+                      "textures/white.png"
                   );
 
-              // Appearance palette
+              private static final int[] SIDES = {-1, 1};
 
-              private static final int HAIR = 0x986653;
-              private static final int HAIR_LIGHT = 0xAD7963;
-              private static final int HAIR_DARK = 0x714638;
-              private static final int HAIR_SHADE = 0x855645;
+              private static final float[] TAIL_SIZE = {
+                  2.55F, 3.25F, 3.85F, 4.35F,
+                  4.40F, 3.95F, 3.15F, 2.15F
+              };
 
-              private static final int FACE = 0xEAD3BA;
-              private static final int EYE = 0x35221F;
+              private static final int[] FEMALE_TAIL = {
+                  0x774638, 0x90553F,
+                  0xA46146, 0xAE6C50,
+                  0xA7654A, 0x985A43,
+                  0x65544D, 0xF1E8DB
+              };
 
-              private static final int WHITE = 0xEEEDE9;
-              private static final int CLOTH = 0xE0DFDC;
-              private static final int SHADOW = 0xD2D2D0;
-
-              private static final int BLUE = 0x91C4DB;
-              private static final int GREEN = 0xB1CB8A;
-
-              private static final int PANTS = 0x573B33;
-              private static final int PANTS_DARK = 0x3E2A25;
+              private static final int[] MALE_TAIL = {
+                  0x493129, 0x57382B,
+                  0x694434, 0x754B39,
+                  0x704535, 0x623C30,
+                  0x3C302C, 0xD5CBC0
+              };
 
               private final ModelPart cube;
               private final boolean slim;
 
               private PoseStack pose;
               private VertexConsumer buffer;
+
               private int light;
+
+              private FoxPhysics physics;
+
+              private boolean male;
+              private boolean detailed;
+
+              private float partial;
+              private float hairSwing;
+              private float bounce;
+
+              private int HAIR;
+              private int HAIR_LIGHT;
+              private int HAIR_DARK;
+              private int HAIR_SHADE;
+
+              private int FACE;
+              private int EYE;
+
+              private int WHITE;
+              private int CLOTH;
+              private int BLUE;
+              private int PANTS;
+              private int PANTS_DARK;
 
               public FoxLayer(
                   PlayerRenderer renderer,
@@ -580,13 +1081,28 @@ jobs:
                   }
               }
 
+              private void palette() {
+
+                  HAIR = male ? 0x684435 : 0xA66D55;
+                  HAIR_LIGHT = male ? 0x805846 : 0xC18A6C;
+                  HAIR_DARK = male ? 0x422B25 : 0x754638;
+                  HAIR_SHADE = male ? 0x57372D : 0x935D49;
+
+                  FACE = male ? 0xE7C7AC : 0xF3DCC7;
+                  EYE = male ? 0x352822 : 0x49302C;
+
+                  WHITE = male ? 0x454850 : 0xF5F1EA;
+                  CLOTH = male ? 0x393D46 : 0xEAE5DF;
+
+                  BLUE = male ? 0x7F9FB2 : 0x9DCFE5;
+
+                  PANTS = male ? 0x34343B : 0x66463B;
+                  PANTS_DARK = male ? 0x25262C : 0x49332D;
+              }
+
               private void box(
-                  float x,
-                  float y,
-                  float z,
-                  float width,
-                  float height,
-                  float depth,
+                  float x, float y, float z,
+                  float w, float h, float d,
                   int color
               ) {
 
@@ -602,12 +1118,10 @@ jobs:
                       z / 16.0F
                   );
 
-                  pose.scale(width, height, depth);
+                  pose.scale(w, h, d);
 
                   cube.render(
-                      pose,
-                      buffer,
-                      light,
+                      pose, buffer, light,
                       OverlayTexture.NO_OVERLAY,
                       r, g, b, 1.0F
                   );
@@ -615,7 +1129,9 @@ jobs:
                   pose.popPose();
               }
 
-              private void move(float x, float y, float z) {
+              private void move(
+                  float x, float y, float z
+              ) {
                   pose.translate(
                       x / 16.0F,
                       y / 16.0F,
@@ -623,21 +1139,21 @@ jobs:
                   );
               }
 
-              private void rotX(float angle) {
+              private void rx(float value) {
                   pose.mulPose(
-                      Axis.XP.rotationDegrees(angle)
+                      Axis.XP.rotationDegrees(value)
                   );
               }
 
-              private void rotY(float angle) {
+              private void ry(float value) {
                   pose.mulPose(
-                      Axis.YP.rotationDegrees(angle)
+                      Axis.YP.rotationDegrees(value)
                   );
               }
 
-              private void rotZ(float angle) {
+              private void rz(float value) {
                   pose.mulPose(
-                      Axis.ZP.rotationDegrees(angle)
+                      Axis.ZP.rotationDegrees(value)
                   );
               }
 
@@ -650,7 +1166,7 @@ jobs:
                   float limbSwing,
                   float limbSwingAmount,
                   float partialTick,
-                  float ageInTicks,
+                  float age,
                   float netHeadYaw,
                   float headPitch
               ) {
@@ -660,29 +1176,41 @@ jobs:
                       return;
                   }
 
+                  var local = Minecraft.getInstance().player;
+
+                  double distance = local == null
+                      ? 0 : player.distanceToSqr(local);
+
+                  if (distance > 1024.0D) {
+                      return;
+                  }
+
+                  detailed = distance < 256.0D;
+
+                  male = FoxNetwork.isMale(
+                      player.getUUID()
+                  );
+
+                  palette();
+
                   pose = stack;
                   light = packedLight;
+                  partial = partialTick;
 
                   buffer = source.getBuffer(
                       RenderType.entityCutoutNoCull(TEXTURE)
                   );
 
-                  FoxPhysics physics = FoxPhysics.get(player);
+                  physics = FoxPhysics.get(player);
 
-                  float ears = Mth.lerp(
-                      partialTick,
-                      physics.oldEars,
-                      physics.ears
-                  );
-
-                  float hair = Mth.lerp(
-                      partialTick,
+                  hairSwing = Mth.lerp(
+                      partial,
                       physics.oldHair,
                       physics.hair
                   );
 
-                  float bounce = Mth.lerp(
-                      partialTick,
+                  bounce = Mth.lerp(
+                      partial,
                       physics.oldBounce,
                       physics.bounce
                   );
@@ -710,90 +1238,59 @@ jobs:
                           EquipmentSlot.FEET
                       ).isEmpty();
 
-                  // Head
-
                   pose.pushPose();
                   model.head.translateAndRotate(pose);
 
-                  drawHead(
-                      ears,
-                      hair,
-                      bounce,
-                      ageInTicks,
-                      helmet
-                  );
+                  head(age, helmet);
+                  ears();
 
                   pose.popPose();
-
-                  // Body
 
                   pose.pushPose();
                   model.body.translateAndRotate(pose);
 
-                  drawBody(chest, hair, bounce);
-
-                  drawTail(physics, partialTick);
+                  body(chest);
+                  tail();
 
                   pose.popPose();
 
-                  // Arms
-
                   pose.pushPose();
                   model.leftArm.translateAndRotate(pose);
-
-                  drawArm(1, chest);
-
+                  arm(1, chest);
                   pose.popPose();
 
                   pose.pushPose();
                   model.rightArm.translateAndRotate(pose);
-
-                  drawArm(-1, chest);
-
+                  arm(-1, chest);
                   pose.popPose();
-
-                  // Legs
 
                   pose.pushPose();
                   model.leftLeg.translateAndRotate(pose);
-
-                  drawLeg(1, leggings, boots);
-
+                  leg(1, leggings, boots);
                   pose.popPose();
 
                   pose.pushPose();
                   model.rightLeg.translateAndRotate(pose);
-
-                  drawLeg(-1, leggings, boots);
-
+                  leg(-1, leggings, boots);
                   pose.popPose();
               }
 
-              private void drawHead(
-                  float ears,
-                  float hair,
-                  float bounce,
+              private void head(
                   float time,
                   boolean helmet
               ) {
 
-                  // Face and base head
-
                   box(
                       -4.55F, -8.55F, -4.55F,
-                      9.10F, 8.90F, 9.10F,
+                      9.10F, 9.10F, 9.10F,
                       FACE
                   );
 
-                  // Hair cap
-
                   box(
                       -4.66F, -8.72F, -4.68F,
-                      9.32F, 4.80F, 9.36F,
+                      9.32F, 4.65F, 9.36F,
                       HAIR
                   );
-
-                  // Back hair
 
                   box(
                       -4.65F, -7.90F, 3.60F,
@@ -801,198 +1298,564 @@ jobs:
                       HAIR_SHADE
                   );
 
-                  for (int side : new int[]{-1, 1}) {
+                  for (int side : SIDES) {
 
-                      float sideX = side > 0
+                      float x = side > 0
                           ? 3.72F : -4.78F;
 
                       box(
-                          sideX, -7.65F, -4.30F,
+                          x, -7.65F, -4.30F,
                           1.06F, 7.66F, 8.70F,
                           HAIR
                       );
 
                       box(
-                          sideX, -4.10F, -4.73F,
-                          1.10F, 4.65F, 2.0F,
+                          x, -4.10F, -4.73F,
+                          1.10F,
+                          male ? 3.50F : 4.65F,
+                          2.0F,
                           HAIR_SHADE
                       );
 
-                      // Eyes
-
-                      float eyeX =
-                          side > 0 ? 1.05F : -2.15F;
+                      float eye = side * 1.67F;
 
                       boolean blink =
-                          time % 103.0F > 100.0F;
-
-                      box(
-                          eyeX,
-                          blink ? -1.47F : -3.02F,
-                          -4.64F,
-                          1.10F,
-                          blink ? 0.24F : 1.80F,
-                          0.13F,
-                          EYE
-                      );
+                          time % 109.0F > 106.0F;
 
                       if (!blink) {
+
                           box(
-                              side > 0 ? 2.15F : -3.10F,
-                              -2.26F,
-                              -4.63F,
-                              0.95F, 1.0F, 0.12F,
-                              WHITE
+                              eye - 0.76F,
+                              -2.98F,
+                              -4.65F,
+                              1.52F,
+                              male ? 1.60F : 1.82F,
+                              0.12F,
+                              0xFFF6ED
+                          );
+
+                          box(
+                              eye - 0.55F,
+                              -3.00F,
+                              -4.73F,
+                              1.10F,
+                              male ? 1.55F : 1.80F,
+                              0.09F,
+                              EYE
+                          );
+
+                          if (detailed) {
+
+                              box(
+                                  eye - 0.46F,
+                                  male ? -1.92F : -1.75F,
+                                  -4.79F,
+                                  0.92F, 0.42F, 0.08F,
+                                  male ? 0x624334 : 0x815040
+                              );
+
+                              box(
+                                  eye - 0.34F,
+                                  -2.83F,
+                                  -4.84F,
+                                  male ? 0.24F : 0.37F,
+                                  male ? 0.24F : 0.37F,
+                                  0.07F,
+                                  0xFFFDF9
+                              );
+
+                              box(
+                                  eye - 0.76F,
+                                  -3.13F,
+                                  -4.78F,
+                                  1.52F, 0.25F, 0.10F,
+                                  HAIR_DARK
+                              );
+
+                              if (!male) {
+
+                                  box(
+                                      side > 0
+                                          ? eye + 0.63F
+                                          : eye - 0.98F,
+                                      -3.25F,
+                                      -4.77F,
+                                      0.35F, 0.32F, 0.09F,
+                                      0x54342A
+                                  );
+                              }
+                          }
+
+                      } else {
+
+                          box(
+                              eye - 0.65F,
+                              -1.90F,
+                              -4.77F,
+                              1.30F, 0.23F, 0.12F,
+                              EYE
+                          );
+                      }
+
+                      if (!male && detailed) {
+
+                          box(
+                              side > 0
+                                  ? 2.34F : -3.37F,
+                              -1.24F,
+                              -4.66F,
+                              1.03F, 0.32F, 0.13F,
+                              0xECA9A4
+                          );
+
+                          box(
+                              side > 0
+                                  ? 2.55F : -3.25F,
+                              -0.92F,
+                              -4.65F,
+                              0.70F, 0.16F, 0.12F,
+                              0xF0BAB0
                           );
                       }
                   }
 
-                  // Front bangs
+                  if (detailed) {
+
+                      box(
+                          -0.32F,
+                          -0.76F,
+                          -4.68F,
+                          0.64F, 0.16F, 0.10F,
+                          male ? 0xA46F59 : 0xA66F63
+                      );
+
+                      if (!male) {
+
+                          box(
+                              -0.46F, -0.89F, -4.68F,
+                              0.17F, 0.16F, 0.10F,
+                              0xA66F63
+                          );
+
+                          box(
+                              0.29F, -0.89F, -4.68F,
+                              0.17F, 0.16F, 0.10F,
+                              0xA66F63
+                          );
+                      }
+                  }
+
+                  // Layered bangs
 
                   pose.pushPose();
 
                   move(0, -7.90F, -4.60F);
 
-                  rotZ(hair * 0.18F);
-                  rotX(bounce * 0.15F);
+                  rz(hairSwing * 0.14F);
+                  rx(bounce * 0.13F);
 
                   box(
-                      -4.30F, 0.0F, -0.26F,
-                      1.65F, 5.85F, 0.85F,
-                      HAIR
+                      -4.30F, 0, -0.26F,
+                      1.65F, male ? 4.65F : 5.65F,
+                      0.85F, HAIR
                   );
 
                   box(
-                      -2.75F, 0.0F, -0.35F,
-                      1.70F, 4.55F, 0.85F,
-                      HAIR_SHADE
+                      -2.75F, 0, -0.35F,
+                      1.70F, 4.20F,
+                      0.85F, HAIR_SHADE
                   );
 
                   box(
-                      -1.15F, 0.0F, -0.46F,
-                      2.15F, 5.25F, 0.95F,
-                      HAIR
+                      -1.15F, 0, -0.46F,
+                      2.15F, male ? 4.40F : 5.05F,
+                      0.95F, HAIR
                   );
 
                   box(
-                      0.95F, 0.0F, -0.36F,
-                      1.75F, 4.40F, 0.90F,
-                      HAIR_LIGHT
+                      0.95F, 0, -0.36F,
+                      1.70F, 4.30F,
+                      0.90F, HAIR_LIGHT
                   );
 
                   box(
-                      2.65F, 0.0F, -0.30F,
-                      1.65F, 5.65F, 0.90F,
-                      HAIR
+                      2.65F, 0, -0.30F,
+                      1.65F, male ? 4.80F : 5.55F,
+                      0.90F, HAIR
                   );
 
                   pose.popPose();
 
-                  // Layered hair on top
+                  if (!helmet && detailed) {
 
-                  box(
-                      -3.60F, -8.91F, -3.80F,
-                      3.0F, 0.32F, 4.75F,
-                      HAIR_LIGHT
+                      box(
+                          -3.60F, -8.91F, -3.80F,
+                          3.0F, 0.32F, 4.75F,
+                          HAIR_LIGHT
+                      );
+
+                      box(
+                          0.80F, -8.88F, -2.70F,
+                          2.45F, 0.30F, 5.50F,
+                          HAIR_SHADE
+                      );
+
+                      box(
+                          -1.70F, -8.94F, 1.55F,
+                          2.90F, 0.34F, 2.85F,
+                          HAIR
+                      );
+                  }
+
+                  if (!male && !helmet && detailed) {
+
+                      // Flower hair clip
+
+                      pose.pushPose();
+
+                      move(3.13F, -5.18F, -5.14F);
+                      rz(12.0F);
+
+                      box(
+                          -0.28F, -0.84F, -0.13F,
+                          0.56F, 1.68F, 0.26F,
+                          0xAFDDEF
+                      );
+
+                      box(
+                          -0.84F, -0.28F, -0.14F,
+                          1.68F, 0.56F, 0.28F,
+                          BLUE
+                      );
+
+                      box(
+                          -0.30F, -0.30F, -0.23F,
+                          0.60F, 0.60F, 0.32F,
+                          0xFFF1BD
+                      );
+
+                      pose.popPose();
+                  }
+
+                  if (!male && detailed) {
+
+                      for (int i = -2; i <= 2; i++) {
+
+                          pose.pushPose();
+
+                          move(
+                              i * 1.67F,
+                              -3.65F,
+                              4.59F
+                          );
+
+                          rz(hairSwing * 0.35F + i * 1.4F);
+                          rx(7.0F + bounce * 0.32F);
+
+                          float length =
+                              7.0F - Math.abs(i) * 0.6F;
+
+                          box(
+                              -0.94F, 0, -0.05F,
+                              1.88F, length, 0.66F,
+                              i % 2 == 0
+                                  ? HAIR : HAIR_SHADE
+                          );
+
+                          box(
+                              -0.64F,
+                              length - 0.15F,
+                              0.02F,
+                              1.28F, 0.76F, 0.52F,
+                              HAIR_SHADE
+                          );
+
+                          pose.popPose();
+                      }
+                  }
+              }
+
+              private void ears() {
+
+                  float drop = Mth.clamp(
+                      Mth.lerp(
+                          partial,
+                          physics.oldDrop,
+                          physics.drop
+                      ),
+                      0.0F, 1.0F
                   );
 
-                  box(
-                      0.80F, -8.88F, -2.70F,
-                      2.45F, 0.30F, 5.50F,
-                      HAIR_SHADE
+                  float back = Mth.lerp(
+                      partial,
+                      physics.oldBack,
+                      physics.back
                   );
 
-                  box(
-                      -1.70F, -8.94F, 1.55F,
-                      2.90F, 0.34F, 2.85F,
-                      HAIR
-                  );
+                  for (int i = 0; i < 2; i++) {
 
-                  // Independent ears
+                      int side = i == 0 ? -1 : 1;
 
-                  for (int side : new int[]{-1, 1}) {
+                      float angle = Mth.lerp(
+                          partial,
+                          physics.oldEar[i],
+                          physics.ear[i]
+                      );
+
+                      float flex = Mth.lerp(
+                          partial,
+                          physics.oldFlex[i],
+                          physics.flex[i]
+                      );
 
                       pose.pushPose();
 
                       move(
-                          side * (2.45F + ears * 1.65F),
-                          -8.33F + ears * 2.10F,
-                          -0.85F
+                          side * (2.42F + drop * 1.89F),
+                          -8.32F + drop * 2.05F,
+                          -1.40F
                       );
 
-                      float twitch = 0.0F;
+                      rx(-6.0F - back);
 
-                      if (time % 111.0F < 6.0F) {
-                          twitch = Mth.sin(
-                              (time % 111.0F) * 0.52F
-                          ) * 5.0F;
+                      rz(side * (angle - 90.0F));
+
+                      if (male) {
+                          pose.scale(1.05F, 1.02F, 1.0F);
                       }
 
-                      rotZ(
-                          side * (
-                              5.0F
-                              + ears * 81.0F
-                              + (side > 0 ? twitch : 0.0F)
-                          )
-                      );
-
-                      rotX(-8.0F + bounce * 0.25F);
-
-                      drawEar();
+                      softEar(side, flex);
 
                       pose.popPose();
                   }
               }
 
-              private void drawEar() {
+              private void vertex(
+                  float x, float y, float z,
+                  int color,
+                  float nx, float ny, float nz
+              ) {
 
-                  // Outer ear, stepped triangle
+                  buffer.vertex(
+                      pose.last().pose(),
+                      x / 16.0F,
+                      y / 16.0F,
+                      z / 16.0F
+                  )
+                  .color(
+                      (color >> 16) & 255,
+                      (color >> 8) & 255,
+                      color & 255,
+                      255
+                  )
+                  .uv(0.5F, 0.5F)
+                  .overlayCoords(OverlayTexture.NO_OVERLAY)
+                  .uv2(light)
+                  .normal(
+                      pose.last().normal(),
+                      nx, ny, nz
+                  )
+                  .endVertex();
+              }
 
-                  for (int i = 0; i < 8; i++) {
+              private void panel(
+                  int side,
+                  float a, float b,
+                  float upperA, float upperB,
+                  float lowerA, float lowerB,
+                  float depth,
+                  int color
+              ) {
 
-                      float width = 3.75F - i * 0.43F;
+                  float normal = depth < 0 ? -1 : 1;
 
-                      int color = i >= 6
-                          ? HAIR_DARK
-                          : HAIR;
+                  vertex(
+                      side * a, upperA, depth,
+                      color, 0, 0, normal
+                  );
 
-                      box(
-                          -width / 2.0F,
-                          -0.48F * (i + 1),
-                          -0.65F,
-                          width,
-                          0.53F,
-                          1.30F,
-                          color
+                  vertex(
+                      side * b, upperB, depth,
+                      color, 0, 0, normal
+                  );
+
+                  vertex(
+                      side * b, lowerB, depth,
+                      color, 0, 0, normal
+                  );
+
+                  vertex(
+                      side * a, lowerA, depth,
+                      color, 0, 0, normal
+                  );
+              }
+
+              private void edge(
+                  int side,
+                  float a, float b,
+                  float ya, float yb,
+                  int color,
+                  float normal
+              ) {
+
+                  vertex(
+                      side * a, ya, -0.49F,
+                      color, 0, normal, 0
+                  );
+
+                  vertex(
+                      side * b, yb, -0.49F,
+                      color, 0, normal, 0
+                  );
+
+                  vertex(
+                      side * b, yb, 0.49F,
+                      color, 0, normal, 0
+                  );
+
+                  vertex(
+                      side * a, ya, 0.49F,
+                      color, 0, normal, 0
+                  );
+              }
+
+              private void segment(
+                  int side,
+                  float a, float b,
+                  float u1, float u2,
+                  float l1, float l2,
+                  int color
+              ) {
+
+                  panel(
+                      side, a, b, u1, u2, l1, l2,
+                      -0.49F, color
+                  );
+
+                  panel(
+                      side, a, b, u1, u2, l1, l2,
+                      0.49F, color
+                  );
+
+                  edge(
+                      side, a, b, u1, u2,
+                      color, -1.0F
+                  );
+
+                  edge(
+                      side, a, b, l1, l2,
+                      HAIR_DARK, 1.0F
+                  );
+              }
+
+              private void softEar(int side, float flex) {
+
+                  float a = flex * 0.12F;
+                  float b = flex * 0.42F;
+                  float c = flex * 0.75F;
+
+                  segment(
+                      side,
+                      0.0F, 1.10F,
+                      -1.48F, -0.94F + a,
+                      1.13F, 1.18F + a,
+                      HAIR
+                  );
+
+                  segment(
+                      side,
+                      1.10F, 2.34F,
+                      -0.94F + a,
+                      -0.15F + b,
+                      1.18F + a,
+                      1.22F + b,
+                      HAIR
+                  );
+
+                  segment(
+                      side,
+                      2.34F, 3.22F,
+                      -0.15F + b,
+                      0.57F + c,
+                      1.22F + b,
+                      1.25F + c,
+                      HAIR_SHADE
+                  );
+
+                  segment(
+                      side,
+                      3.22F, 3.66F,
+                      0.57F + c,
+                      1.02F + flex,
+                      1.25F + c,
+                      1.19F + flex,
+                      HAIR_DARK
+                  );
+
+                  segment(
+                      side,
+                      3.66F, 3.73F,
+                      1.02F + flex,
+                      1.12F + flex,
+                      1.19F + flex,
+                      1.13F + flex,
+                      HAIR_DARK
+                  );
+
+                  int inner = male
+                      ? 0xE0D5C8 : 0xFFE4DD;
+
+                  panel(
+                      side,
+                      0.24F, 1.10F,
+                      -0.90F,
+                      -0.50F + a,
+                      0.81F,
+                      0.87F + a,
+                      -0.52F,
+                      inner
+                  );
+
+                  panel(
+                      side,
+                      1.10F, 2.34F,
+                      -0.50F + a,
+                      0.21F + b,
+                      0.87F + a,
+                      0.93F + b,
+                      -0.52F,
+                      male ? 0xEAE1D8 : 0xFBE9E3
+                  );
+
+                  panel(
+                      side,
+                      2.34F, 3.08F,
+                      0.21F + b,
+                      0.86F + c,
+                      0.93F + b,
+                      1.00F + c,
+                      -0.52F,
+                      inner
+                  );
+
+                  if (detailed) {
+
+                      panel(
+                          side,
+                          0.32F, 1.53F,
+                          0.27F,
+                          0.69F + a,
+                          0.74F,
+                          0.82F + a,
+                          -0.55F,
+                          0xFFF6ED
                       );
-
-                      float innerWidth = width - 0.94F;
-
-                      if (innerWidth > 0.18F && i < 6) {
-                          box(
-                              -innerWidth / 2.0F,
-                              -0.48F * (i + 1),
-                              -0.73F,
-                              innerWidth,
-                              0.49F,
-                              0.12F,
-                              i % 2 == 0
-                                  ? WHITE
-                                  : CLOTH
-                          );
-                      }
                   }
               }
 
-              private void drawBody(
-                  boolean chest,
-                  float hair,
-                  float bounce
-              ) {
+              private void body(boolean chest) {
 
                   float extra = chest ? 0.30F : 0.52F;
-
-                  // Oversized hoodie
 
                   box(
                       -4.0F - extra,
@@ -1004,93 +1867,185 @@ jobs:
                       CLOTH
                   );
 
-                  if (!chest) {
+                  if (chest) {
+                      return;
+                  }
 
-                      // Collar
+                  // Hoodie collar
+
+                  box(
+                      -3.85F, -0.58F, -2.78F,
+                      7.70F, 1.65F, 5.55F,
+                      WHITE
+                  );
+
+                  // Lower hem
+
+                  box(
+                      -4.65F, 10.91F, -2.68F,
+                      9.30F, 1.58F, 5.36F,
+                      WHITE
+                  );
+
+                  // Hood at the back
+
+                  box(
+                      -3.70F, 0.55F, 2.44F,
+                      7.40F, 3.85F, 1.35F,
+                      WHITE
+                  );
+
+                  box(
+                      -3.10F, 3.85F, 2.65F,
+                      6.20F, 0.90F, 0.96F,
+                      CLOTH
+                  );
+
+                  box(
+                      -0.43F, 3.10F, -2.63F,
+                      0.86F, 8.85F, 0.17F,
+                      BLUE
+                  );
+
+                  if (!detailed) {
+                      return;
+                  }
+
+                  if (male) {
+
+                      // Male hoodie strings
+
+                      for (int side : SIDES) {
+
+                          box(
+                              side * 1.35F - 0.16F,
+                              1.08F, -2.83F,
+                              0.32F, 4.15F, 0.29F,
+                              0xD8E1E7
+                          );
+
+                          box(
+                              side * 1.35F - 0.21F,
+                              4.95F, -2.87F,
+                              0.42F, 0.62F, 0.35F,
+                              BLUE
+                          );
+                      }
+
+                      // Hoodie pocket
 
                       box(
-                          -3.85F, -0.58F, -2.78F,
-                          7.70F, 1.65F, 5.55F,
+                          -2.75F, 7.05F, -2.75F,
+                          5.50F, 2.95F, 0.36F,
                           WHITE
                       );
 
-                      // Lower hoodie hem
+                      return;
+                  }
 
-                      box(
-                          -4.65F, 10.91F, -2.68F,
-                          9.30F, 1.58F, 5.36F,
-                          WHITE
+                  // Female blue bow
+
+                  for (int side : SIDES) {
+
+                      pose.pushPose();
+
+                      move(
+                          side * 0.89F,
+                          2.26F, -2.99F
                       );
 
-                      // Blue front stripe
+                      rz(-side * 12.0F);
 
                       box(
-                          -0.57F, 3.10F, -2.62F,
-                          1.14F, 8.95F, 0.16F,
+                          -0.68F, -0.53F, -0.24F,
+                          1.36F, 1.06F, 0.48F,
                           BLUE
                       );
 
                       box(
-                          -0.58F, 3.00F, -2.66F,
-                          1.16F, 0.95F, 0.15F,
-                          GREEN
+                          -0.51F, -0.31F, -0.30F,
+                          1.02F, 0.62F, 0.17F,
+                          0xB7E0F0
                       );
 
-                      // Front strands of hair
+                      pose.popPose();
 
-                      for (int side : new int[]{-1, 1}) {
+                      pose.pushPose();
 
-                          pose.pushPose();
+                      move(
+                          side * 0.38F,
+                          2.62F, -2.95F
+                      );
 
-                          move(side * 2.63F, 0, -2.89F);
+                      rz(-side * 19.0F);
 
-                          rotZ(
-                              -side * 5.0F
-                              + hair * 0.35F
-                          );
+                      box(
+                          -0.24F, 0, -0.16F,
+                          0.48F, 1.85F, 0.32F,
+                          BLUE
+                      );
 
-                          rotX(bounce * 0.24F);
+                      pose.popPose();
+                  }
 
-                          box(
-                              -0.64F, 0.0F, -0.26F,
-                              1.28F, 3.20F, 0.58F,
-                              HAIR_DARK
-                          );
+                  box(
+                      -0.39F, 1.88F, -3.37F,
+                      0.78F, 0.78F, 0.58F,
+                      0x86BAD3
+                  );
 
-                          box(
-                              -0.50F, 3.10F, -0.30F,
-                              1.10F, 2.40F, 0.55F,
-                              HAIR_SHADE
-                          );
+                  // Long front hair strands
 
-                          box(
-                              -0.38F, 5.40F, -0.32F,
-                              0.85F, 1.16F, 0.52F,
-                              HAIR_DARK
-                          );
+                  for (int side : SIDES) {
 
-                          box(
-                              -0.32F, 7.10F, -0.30F,
-                              0.72F, 0.82F, 0.50F,
-                              HAIR_DARK
-                          );
+                      pose.pushPose();
 
-                          pose.popPose();
-                      }
+                      move(
+                          side * 2.69F,
+                          0, -2.95F
+                      );
+
+                      rz(-side * 5.0F + hairSwing * 0.32F);
+                      rx(bounce * 0.23F);
+
+                      box(
+                          -0.66F, 0, -0.26F,
+                          1.32F, 3.20F, 0.60F,
+                          HAIR_DARK
+                      );
+
+                      box(
+                          -0.53F, 3.10F, -0.30F,
+                          1.12F, 2.40F, 0.57F,
+                          HAIR_SHADE
+                      );
+
+                      box(
+                          -0.40F, 5.40F, -0.32F,
+                          0.90F, 1.35F, 0.53F,
+                          HAIR
+                      );
+
+                      box(
+                          -0.33F, 6.66F, -0.30F,
+                          0.73F, 0.92F, 0.48F,
+                          HAIR_DARK
+                      );
+
+                      pose.popPose();
                   }
               }
 
-              private void drawArm(
-                  int side,
-                  boolean chest
-              ) {
+              private void arm(int side, boolean chest) {
 
                   float center = side * (
                       slim ? 0.5F : 1.0F
                   );
 
                   float width = slim ? 3.0F : 4.0F;
-                  float extra = chest ? 0.32F : 0.54F;
+
+                  float extra = chest
+                      ? 0.31F : 0.53F;
 
                   float total = width + extra * 2.0F;
 
@@ -1098,63 +2053,46 @@ jobs:
                       center - total / 2.0F,
                       -2.30F,
                       -2.0F - extra,
-                      total,
-                      12.60F,
+                      total, 12.64F,
                       4.0F + extra * 2.0F,
                       WHITE
                   );
 
-                  if (!chest) {
-
-                      // Sleeve folds
+                  if (!chest && detailed) {
 
                       for (int i = 0; i < 4; i++) {
 
-                          float foldY =
-                              0.25F + i * 2.10F;
+                          float y = 0.25F + i * 2.10F;
 
-                          float size =
-                              total + (i % 2 == 0
-                              ? 0.36F : 0.22F);
+                          float size = total
+                              + (i % 2 == 0 ? 0.36F : 0.22F);
 
                           box(
                               center - size / 2.0F,
-                              foldY,
-                              -2.72F,
-                              size,
-                              1.38F,
-                              5.44F,
-                              i % 2 == 0
-                                  ? WHITE
-                                  : CLOTH
+                              y, -2.72F,
+                              size, 1.38F, 5.44F,
+                              i % 2 == 0 ? WHITE : CLOTH
                           );
                       }
                   }
 
-                  // Light-blue cuff
-
                   box(
                       center - total / 2.0F - 0.06F,
-                      8.45F,
-                      -2.63F,
+                      8.45F, -2.63F,
                       total + 0.12F,
-                      1.12F,
-                      5.26F,
+                      1.12F, 5.26F,
                       BLUE
                   );
 
                   box(
                       center - total / 2.0F,
-                      9.58F,
-                      -2.56F,
-                      total,
-                      0.78F,
-                      5.12F,
+                      9.58F, -2.56F,
+                      total, 0.78F, 5.12F,
                       WHITE
                   );
               }
 
-              private void drawLeg(
+              private void leg(
                   int side,
                   boolean leggings,
                   boolean boots
@@ -1173,39 +2111,25 @@ jobs:
                       PANTS
                   );
 
-                  if (!leggings) {
-
-                      // White outer stripes
+                  if (!leggings && detailed) {
 
                       box(
                           side > 0 ? 2.39F : -2.49F,
-                          0.30F,
-                          -0.55F,
-                          0.10F,
-                          10.85F,
-                          1.05F,
-                          CLOTH
+                          0.30F, -0.55F,
+                          0.10F, 10.85F, 1.05F,
+                          male ? 0x8E9AA9 : 0xEAE5DF
                       );
-
-                      // White drawstring detail
 
                       box(
                           side > 0 ? -1.45F : 0.55F,
-                          0.05F,
-                          -2.50F,
-                          0.90F,
-                          3.20F,
-                          0.16F,
-                          WHITE
+                          0.05F, -2.50F,
+                          0.90F, 3.20F, 0.16F,
+                          male ? 0x9FAABA : 0xF5F1EA
                       );
 
                       box(
-                          -2.44F,
-                          7.25F,
-                          -2.44F,
-                          4.88F,
-                          1.05F,
-                          4.88F,
+                          -2.44F, 7.25F, -2.44F,
+                          4.88F, 1.05F, 4.88F,
                           PANTS_DARK
                       );
                   }
@@ -1213,64 +2137,34 @@ jobs:
                   if (!boots) {
 
                       box(
-                          -2.47F,
-                          10.05F,
-                          -2.65F,
-                          4.94F,
-                          1.58F,
-                          5.10F,
+                          -2.47F, 10.05F, -2.65F,
+                          4.94F, 1.58F, 5.10F,
                           PANTS_DARK
                       );
 
                       box(
-                          -2.50F,
-                          11.60F,
-                          -2.68F,
-                          5.00F,
-                          0.65F,
-                          5.18F,
-                          CLOTH
+                          -2.50F, 11.60F, -2.68F,
+                          5.00F, 0.65F, 5.18F,
+                          0xEAE5DF
                       );
                   }
               }
 
-              private void drawTail(
-                  FoxPhysics physics,
-                  float partial
-              ) {
-
-                  float[] sizes = {
-                      2.55F,
-                      3.25F,
-                      3.85F,
-                      4.35F,
-                      4.40F,
-                      3.95F,
-                      3.15F,
-                      2.15F
-                  };
-
-                  int[] colors = {
-                      0x774638,
-                      0x90553F,
-                      0xA46146,
-                      0xAE6C50,
-                      0xA7654A,
-                      0x985A43,
-                      0x65544D,
-                      0xD9D1C6
-                  };
+              private void tail() {
 
                   pose.pushPose();
 
-                  move(0.0F, 10.35F, 2.20F);
+                  move(0, 10.35F, 2.20F);
+
+                  int[] colors = male
+                      ? MALE_TAIL : FEMALE_TAIL;
 
                   float lastYaw = 0;
                   float lastPitch = 0;
 
                   for (int i = 0;
-                       i < FoxPhysics.COUNT;
-                       i++) {
+                      i < FoxPhysics.COUNT;
+                      i++) {
 
                       float yaw = Mth.lerp(
                           partial,
@@ -1284,22 +2178,20 @@ jobs:
                           physics.pitch[i]
                       );
 
-                      rotY(yaw - lastYaw);
-                      rotX(-(pitch - lastPitch));
+                      ry(yaw - lastYaw);
+                      rx(-(pitch - lastPitch));
 
-                      float size = sizes[i];
+                      float size = TAIL_SIZE[i];
 
                       box(
                           -size / 2.0F,
                           -size / 2.0F,
                           -0.38F,
-                          size,
-                          size,
-                          2.72F,
+                          size, size, 2.72F,
                           colors[i]
                       );
 
-                      if (i >= 2 && i <= 5) {
+                      if (detailed && i >= 2 && i <= 5) {
 
                           box(
                               -size * 0.33F,
@@ -1308,7 +2200,7 @@ jobs:
                               size * 0.66F,
                               0.25F,
                               1.65F,
-                              0xB87558
+                              male ? 0x805541 : 0xB87558
                           );
                       }
 
@@ -1323,10 +2215,10 @@ jobs:
           }
           EOF
 
-      - name: Save full source code
+      - name: Save complete source archive
         uses: actions/upload-artifact@v4
         with:
-          name: CuteFoxAvatar-Source-Code
+          name: CuteFoxAvatar-3.0-Source-Code
           path: |
             src/
             build.gradle
@@ -1336,20 +2228,22 @@ jobs:
           include-hidden-files: true
           retention-days: 30
 
-      - name: Compile Forge mod
+      - name: Compile Minecraft Forge mod
         run: gradle clean build --stacktrace
 
-      - name: Check generated files
+      - name: Check generated mod
         run: |
           ls -lah build/libs/
 
-      - name: Downloadable Minecraft mod
+          test -f build/libs/CuteFoxAvatar-Forge-1.20.1-3.0.0.jar
+
+          jar tf build/libs/CuteFoxAvatar-Forge-1.20.1-3.0.0.jar \
+            | grep 'FoxLayer.class'
+
+      - name: Upload finished Minecraft mod
         uses: actions/upload-artifact@v4
         with:
-          name: CuteFoxAvatar-Forge-1.20.1
-          path: |
-            build/libs/*.jar
-            !build/libs/*-sources.jar
-            !build/libs/*-javadoc.jar
+          name: CuteFoxAvatar-3.0-Duo-Edition
+          path: build/libs/CuteFoxAvatar-Forge-1.20.1-3.0.0.jar
           if-no-files-found: error
           retention-days: 30

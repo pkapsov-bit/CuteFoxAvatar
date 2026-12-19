@@ -998,7 +998,7 @@ jobs:
               }
           }
           EOF
-          - name: Generate client controls
+      - name: Generate client controls
         shell: bash
         run: |
           cat > src/main/java/com/familylife/ClientEvents.java <<'EOF'
@@ -1364,8 +1364,8 @@ jobs:
 
               for y in range(16):
                   for x in range(16):
-                      d = ((x-7.5)/5.2)2 + ((y-9)/4.7)2
-          if 0.48 <= d <= 1.35:
+                      d = ((x-7.5)/5.2)**2 + ((y-9)/4.7)**2
+                      if 0.48 <= d <= 1.35:
                           color = light if x+y < 15 else base
                           pixel(img,x,y,color)
 
@@ -1492,3 +1492,4 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           
+

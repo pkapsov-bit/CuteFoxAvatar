@@ -1,4 +1,4 @@
-name: Cute Fox Avatar 3.0 Duo Edition
+name: Cute Fox Avatar 3.1 Fluffy Duo
 
 on:
   push:
@@ -30,7 +30,7 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Create project
+      - name: Create Forge project
         run: |
           mkdir -p src/main/java/com/cutefox/avatar
           mkdir -p src/main/resources/META-INF
@@ -62,7 +62,7 @@ jobs:
           }
 
           group = 'com.cutefox.avatar'
-          version = '3.0.0'
+          version = '3.1.0'
 
           base {
               archivesName = 'CuteFoxAvatar-Forge-1.20.1'
@@ -102,15 +102,16 @@ jobs:
 
           [[mods]]
           modId="cutefoxavatar"
-          version="3.0.0"
-          displayName="Cute Fox Avatar - Duo Edition"
+          version="3.1.0"
+          displayName="Cute Fox Avatar - Fluffy Duo"
           authors="Cute Fox Avatar"
 
           description='''
-          Female and male fox avatars.
-          Animated ears, hair and tail.
-          Network synchronization.
+          Male and female fox avatars.
+          Volumetric fluffy ears.
+          Animated hair and dynamic tail.
           Shift + G to switch appearance.
+          Multiplayer synchronization.
           '''
 
           [[dependencies.cutefoxavatar]]
@@ -132,7 +133,7 @@ jobs:
           {
             "pack": {
               "pack_format": 15,
-              "description": "Cute Fox Avatar Duo Edition"
+              "description": "Cute Fox Avatar 3.1"
             }
           }
           EOF
@@ -164,7 +165,8 @@ jobs:
                   + name
                   + data
                   + struct.pack(
-                      ">I", zlib.crc32(name + data) & 0xffffffff
+                      ">I",
+                      zlib.crc32(name + data) & 0xffffffff
                   )
               )
 
@@ -180,7 +182,7 @@ jobs:
               b"\x89PNG\r\n\x1a\n"
               + chunk(
                   b"IHDR",
-                  struct.pack(">2I5B", w, h, 8, 6, 0, 0, 0)
+                  struct.pack(">2I5B", w,h,8,6,0,0,0)
               )
               + chunk(b"IDAT", zlib.compress(raw))
               + chunk(b"IEND", b"")
@@ -210,7 +212,7 @@ jobs:
           }
           EOF
 
-      - name: Create multiplayer synchronization
+      - name: Create multiplayer networking
         run: |
           cat > src/main/java/com/cutefox/avatar/FoxNetwork.java <<'EOF'
           package com.cutefox.avatar;
@@ -238,6 +240,9 @@ jobs:
               private static final String DATA_KEY =
                   "CuteFoxAvatarMale";
 
+              public static final Map<UUID, Boolean> CLIENT_STYLES =
+                  new HashMap<>();
+
               public static final SimpleChannel CHANNEL =
                   NetworkRegistry.newSimpleChannel(
                       new ResourceLocation(
@@ -248,9 +253,6 @@ jobs:
                       VERSION::equals,
                       VERSION::equals
                   );
-
-              public static final Map<UUID, Boolean> CLIENT_STYLES =
-                  new HashMap<>();
 
               public static void register() {
 
@@ -301,11 +303,13 @@ jobs:
                       Supplier<NetworkEvent.Context> supplier
                   ) {
 
-                      NetworkEvent.Context context = supplier.get();
+                      NetworkEvent.Context context =
+                          supplier.get();
 
                       context.enqueueWork(() -> {
 
-                          ServerPlayer sender = context.getSender();
+                          ServerPlayer sender =
+                              context.getSender();
 
                           if (sender == null
                               || sender.getServer() == null) {
@@ -354,7 +358,10 @@ jobs:
                   }
               }
 
-              public record SyncStyle(UUID uuid, boolean male) {
+              public record SyncStyle(
+                  UUID uuid,
+                  boolean male
+              ) {
 
                   public static void encode(
                       SyncStyle message,
@@ -378,7 +385,8 @@ jobs:
                       Supplier<NetworkEvent.Context> supplier
                   ) {
 
-                      NetworkEvent.Context context = supplier.get();
+                      NetworkEvent.Context context =
+                          supplier.get();
 
                       context.enqueueWork(() ->
                           CLIENT_STYLES.put(
@@ -403,7 +411,6 @@ jobs:
           import net.minecraft.client.KeyMapping;
           import net.minecraft.client.Minecraft;
           import net.minecraft.client.player.LocalPlayer;
-
           import net.minecraft.network.chat.Component;
 
           import net.minecraftforge.api.distmarker.Dist;
@@ -451,6 +458,7 @@ jobs:
               }
 
               public static boolean load() {
+
                   try {
                       return Files.exists(FILE)
                           && Files.readString(FILE)
@@ -462,6 +470,7 @@ jobs:
               }
 
               public static void save(boolean male) {
+
                   try {
                       Files.createDirectories(FILE.getParent());
 
@@ -507,7 +516,6 @@ jobs:
                       if (previousPlayer != mc.player) {
 
                           previousPlayer = mc.player;
-
                           male = load();
 
                           FoxNetwork.CLIENT_STYLES.put(
@@ -524,14 +532,14 @@ jobs:
 
                       while (SWITCH.consumeClick()) {
 
-                          if (cooldown > 0 || mc.screen != null) {
+                          if (cooldown > 0
+                              || mc.screen != null) {
                               continue;
                           }
 
                           cooldown = 10;
 
                           male = !male;
-
                           save(male);
 
                           FoxNetwork.CLIENT_STYLES.put(
@@ -555,7 +563,7 @@ jobs:
           }
           EOF
 
-      - name: Create optimized physics
+      - name: Create physics engine
         run: |
           cat > src/main/java/com/cutefox/avatar/FoxPhysics.java <<'EOF'
           package com.cutefox.avatar;
@@ -690,6 +698,11 @@ jobs:
                           oldPitch[i] = pitch[i];
                       }
 
+                      ear[0] = 4.0F;
+                      ear[1] = 4.0F;
+                      oldEar[0] = 4.0F;
+                      oldEar[1] = 4.0F;
+
                       initialized = true;
                   }
 
@@ -708,31 +721,31 @@ jobs:
                   float speed = Mth.clamp(
                       (float)Math.sqrt(dx * dx + dz * dz)
                           * 5.0F,
-                      0, 1
+                      0.0F, 1.0F
                   );
 
                   float vertical = Mth.clamp(
                       (float)dy,
-                      -0.8F,
-                      0.8F
+                      -0.8F, 0.8F
                   );
 
                   float turn = Mth.clamp(
-                      Mth.wrapDegrees(player.yBodyRot - lastYaw),
-                      -40, 40
+                      Mth.wrapDegrees(
+                          player.yBodyRot - lastYaw
+                      ),
+                      -40.0F, 40.0F
                   );
 
                   float headTurn = Mth.clamp(
                       Mth.wrapDegrees(
                           player.getYHeadRot() - lastHead
                       ),
-                      -40, 40
+                      -40.0F, 40.0F
                   );
 
                   float impact = Mth.clamp(
                       vertical - lastVertical,
-                      -0.85F,
-                      0.85F
+                      -0.85F, 0.85F
                   );
 
                   lastX = player.getX();
@@ -745,15 +758,17 @@ jobs:
 
                   float time = player.tickCount;
 
-                  // Crouching
+                  // Smooth crouching
 
                   float targetDrop =
                       player.isCrouching()
                       && !player.isPassenger()
                       ? 1.0F : 0.0F;
 
-                  dropSpeed += (targetDrop - drop) * 0.36F;
-                  dropSpeed *= 0.58F;
+                  dropSpeed +=
+                      (targetDrop - drop) * 0.38F;
+
+                  dropSpeed *= 0.57F;
 
                   drop = Mth.clamp(
                       drop + dropSpeed,
@@ -761,14 +776,16 @@ jobs:
                       1.035F
                   );
 
-                  // Ear backward motion
+                  // Backward ear inertia
 
                   float targetBack =
                       speed * 9.0F
                       + (player.isSprinting() ? 12.0F : 0)
                       + vertical * 16.0F;
 
-                  backSpeed += (targetBack - back) * 0.27F;
+                  backSpeed +=
+                      (targetBack - back) * 0.27F;
+
                   backSpeed *= 0.65F;
 
                   back = Mth.clamp(
@@ -815,19 +832,18 @@ jobs:
 
                       earSpeed[i] +=
                           (wanted - ear[i])
-                          * (i == 0 ? 0.37F : 0.34F);
+                          * (i == 0 ? 0.39F : 0.36F);
 
                       earSpeed[i] *= 0.59F;
 
                       ear[i] = Mth.clamp(
                           ear[i] + earSpeed[i],
-                          -8.0F,
-                          104.0F
+                          -8.0F, 104.0F
                       );
 
                       float flexTarget =
                           -earSpeed[i] * 0.034F
-                          + impact * 0.6F
+                          + impact * 0.60F
                           + idle * 0.04F;
 
                       flexSpeed[i] +=
@@ -837,12 +853,11 @@ jobs:
 
                       flex[i] = Mth.clamp(
                           flex[i] + flexSpeed[i],
-                          -0.48F,
-                          0.55F
+                          -0.48F, 0.55F
                       );
                   }
 
-                  // Hair
+                  // Hair physics
 
                   hairSpeed +=
                       (-headTurn * 0.34F - hair) * 0.30F;
@@ -851,8 +866,7 @@ jobs:
 
                   hair = Mth.clamp(
                       hair + hairSpeed,
-                      -15.0F,
-                      15.0F
+                      -15.0F, 15.0F
                   );
 
                   float wantedBounce =
@@ -870,7 +884,7 @@ jobs:
                       -12.0F, 12.0F
                   );
 
-                  // Eight-segment tail
+                  // Dynamic tail physics
 
                   float targetYaw =
                       Mth.sin(time * 0.095F) * 12.0F
@@ -918,21 +932,19 @@ jobs:
 
                       yaw[i] = Mth.clamp(
                           yaw[i] + yawSpeed[i],
-                          -65.0F,
-                          65.0F
+                          -65.0F, 65.0F
                       );
 
                       pitch[i] = Mth.clamp(
                           pitch[i] + pitchSpeed[i],
-                          -50.0F,
-                          65.0F
+                          -50.0F, 65.0F
                       );
                   }
               }
           }
           EOF
 
-      - name: Create avatar renderer
+      - name: Create Fluffy Duo renderer
         run: |
           cat > src/main/java/com/cutefox/avatar/FoxLayer.java <<'EOF'
           package com.cutefox.avatar;
@@ -1006,6 +1018,44 @@ jobs:
                   0x3C302C, 0xD5CBC0
               };
 
+              // Volumetric ear profile
+              // Root to rounded tip
+
+              private static final float[] EAR_X = {
+                  -0.30F, 0.58F, 1.47F,
+                  2.38F, 3.10F, 3.63F, 3.85F
+              };
+
+              private static final float[] EAR_WIDTH = {
+                  1.85F, 1.77F, 1.48F,
+                  1.04F, 0.60F, 0.23F, 0.035F
+              };
+
+              private static final float[] EAR_CROUCH_WIDTH = {
+                  1.32F, 1.16F, 0.89F,
+                  0.57F, 0.30F, 0.12F, 0.035F
+              };
+
+              private static final float[] EAR_DEPTH = {
+                  1.05F, 0.99F, 0.85F,
+                  0.66F, 0.43F, 0.22F, 0.09F
+              };
+
+              private static final float[] EAR_CENTER = {
+                  0.00F, 0.06F, 0.16F,
+                  0.26F, 0.34F, 0.39F, 0.40F
+              };
+
+              private static final float[] EAR_DROP_CENTER = {
+                  -0.17F, 0.02F, 0.31F,
+                  0.66F, 0.94F, 1.11F, 1.15F
+              };
+
+              private static final float[] EAR_FLEX = {
+                  0.00F, 0.08F, 0.28F,
+                  0.52F, 0.76F, 1.00F, 1.00F
+              };
+
               private final ModelPart cube;
               private final boolean slim;
 
@@ -1013,7 +1063,6 @@ jobs:
               private VertexConsumer buffer;
 
               private int light;
-
               private FoxPhysics physics;
 
               private boolean male;
@@ -1034,6 +1083,7 @@ jobs:
               private int WHITE;
               private int CLOTH;
               private int BLUE;
+
               private int PANTS;
               private int PANTS_DARK;
 
@@ -1045,7 +1095,8 @@ jobs:
 
                   this.slim = slim;
 
-                  MeshDefinition mesh = new MeshDefinition();
+                  MeshDefinition mesh =
+                      new MeshDefinition();
 
                   mesh.getRoot().addOrReplaceChild(
                       "cube",
@@ -1139,21 +1190,21 @@ jobs:
                   );
               }
 
-              private void rx(float value) {
+              private void rx(float angle) {
                   pose.mulPose(
-                      Axis.XP.rotationDegrees(value)
+                      Axis.XP.rotationDegrees(angle)
                   );
               }
 
-              private void ry(float value) {
+              private void ry(float angle) {
                   pose.mulPose(
-                      Axis.YP.rotationDegrees(value)
+                      Axis.YP.rotationDegrees(angle)
                   );
               }
 
-              private void rz(float value) {
+              private void rz(float angle) {
                   pose.mulPose(
-                      Axis.ZP.rotationDegrees(value)
+                      Axis.ZP.rotationDegrees(angle)
                   );
               }
 
@@ -1274,6 +1325,10 @@ jobs:
                   leg(-1, leggings, boots);
                   pose.popPose();
               }
+
+              // ====================================
+              // HEAD AND FACE
+              // ====================================
 
               private void head(
                   float time,
@@ -1445,7 +1500,7 @@ jobs:
                       }
                   }
 
-                  // Layered bangs
+                  // Animated bangs
 
                   pose.pushPose();
 
@@ -1507,9 +1562,9 @@ jobs:
                       );
                   }
 
-                  if (!male && !helmet && detailed) {
+                  // Female flower clip
 
-                      // Flower hair clip
+                  if (!male && !helmet && detailed) {
 
                       pose.pushPose();
 
@@ -1536,6 +1591,8 @@ jobs:
 
                       pose.popPose();
                   }
+
+                  // Longer female rear hair
 
                   if (!male && detailed) {
 
@@ -1575,6 +1632,10 @@ jobs:
                   }
               }
 
+              // ====================================
+              // FLUFFY VOLUMETRIC EARS 3.1
+              // ====================================
+
               private void ears() {
 
                   float drop = Mth.clamp(
@@ -1611,29 +1672,37 @@ jobs:
                       pose.pushPose();
 
                       move(
-                          side * (2.42F + drop * 1.89F),
-                          -8.32F + drop * 2.05F,
-                          -1.40F
+                          side * (2.28F + drop * 2.03F),
+                          -8.17F + drop * 1.90F,
+                          -1.12F
                       );
 
-                      rx(-6.0F - back);
+                      rx(-7.0F - back * 0.78F);
 
                       rz(side * (angle - 90.0F));
 
                       if (male) {
-                          pose.scale(1.05F, 1.02F, 1.0F);
+                          pose.scale(
+                              1.04F,
+                              1.04F,
+                              1.06F
+                          );
                       }
 
-                      softEar(side, flex);
+                      fluffyEar(side, flex, drop);
 
                       pose.popPose();
                   }
               }
 
               private void vertex(
-                  float x, float y, float z,
+                  float x,
+                  float y,
+                  float z,
                   int color,
-                  float nx, float ny, float nz
+                  float nx,
+                  float ny,
+                  float nz
               ) {
 
                   buffer.vertex(
@@ -1649,7 +1718,9 @@ jobs:
                       255
                   )
                   .uv(0.5F, 0.5F)
-                  .overlayCoords(OverlayTexture.NO_OVERLAY)
+                  .overlayCoords(
+                      OverlayTexture.NO_OVERLAY
+                  )
                   .uv2(light)
                   .normal(
                       pose.last().normal(),
@@ -1658,200 +1729,311 @@ jobs:
                   .endVertex();
               }
 
-              private void panel(
+              private void earQuad(
                   int side,
-                  float a, float b,
-                  float upperA, float upperB,
-                  float lowerA, float lowerB,
-                  float depth,
-                  int color
-              ) {
-
-                  float normal = depth < 0 ? -1 : 1;
-
-                  vertex(
-                      side * a, upperA, depth,
-                      color, 0, 0, normal
-                  );
-
-                  vertex(
-                      side * b, upperB, depth,
-                      color, 0, 0, normal
-                  );
-
-                  vertex(
-                      side * b, lowerB, depth,
-                      color, 0, 0, normal
-                  );
-
-                  vertex(
-                      side * a, lowerA, depth,
-                      color, 0, 0, normal
-                  );
-              }
-
-              private void edge(
-                  int side,
-                  float a, float b,
-                  float ya, float yb,
+                  float x1, float x2,
+                  float y1, float y2,
+                  float y3, float y4,
+                  float z1, float z2,
+                  float z3, float z4,
                   int color,
-                  float normal
+                  float nx, float ny, float nz
               ) {
 
                   vertex(
-                      side * a, ya, -0.49F,
-                      color, 0, normal, 0
+                      side * x1, y1, z1,
+                      color, nx * side, ny, nz
                   );
 
                   vertex(
-                      side * b, yb, -0.49F,
-                      color, 0, normal, 0
+                      side * x2, y2, z2,
+                      color, nx * side, ny, nz
                   );
 
                   vertex(
-                      side * b, yb, 0.49F,
-                      color, 0, normal, 0
+                      side * x2, y3, z3,
+                      color, nx * side, ny, nz
                   );
 
                   vertex(
-                      side * a, ya, 0.49F,
-                      color, 0, normal, 0
+                      side * x1, y4, z4,
+                      color, nx * side, ny, nz
                   );
               }
 
-              private void segment(
+              private void fluffySegment(
                   int side,
-                  float a, float b,
-                  float u1, float u2,
-                  float l1, float l2,
-                  int color
+                  float x1,
+                  float x2,
+                  float center1,
+                  float center2,
+                  float width1,
+                  float width2,
+                  float depth1,
+                  float depth2,
+                  int color,
+                  int inside,
+                  boolean inner
               ) {
 
-                  panel(
-                      side, a, b, u1, u2, l1, l2,
-                      -0.49F, color
-                  );
+                  float top1 = center1 - width1;
+                  float top2 = center2 - width2;
 
-                  panel(
-                      side, a, b, u1, u2, l1, l2,
-                      0.49F, color
-                  );
+                  float bottom1 = center1 + width1;
+                  float bottom2 = center2 + width2;
 
-                  edge(
-                      side, a, b, u1, u2,
-                      color, -1.0F
-                  );
+                  float rim1 = width1 * 0.28F;
+                  float rim2 = width2 * 0.28F;
 
-                  edge(
-                      side, a, b, l1, l2,
-                      HAIR_DARK, 1.0F
-                  );
-              }
+                  float it1 = top1 + rim1;
+                  float it2 = top2 + rim2;
 
-              private void softEar(int side, float flex) {
+                  float ib1 = bottom1 - rim1;
+                  float ib2 = bottom2 - rim2;
 
-                  float a = flex * 0.12F;
-                  float b = flex * 0.42F;
-                  float c = flex * 0.75F;
+                  float front1 = -depth1;
+                  float front2 = -depth2;
 
-                  segment(
+                  float inset1 = depth1 * 0.28F;
+                  float inset2 = depth2 * 0.28F;
+
+                  // Upper fluffy border
+
+                  earQuad(
                       side,
-                      0.0F, 1.10F,
-                      -1.48F, -0.94F + a,
-                      1.13F, 1.18F + a,
-                      HAIR
+                      x1, x2,
+                      top1, top2, it2, it1,
+                      front1, front2,
+                      front2, front1,
+                      color,
+                      0, -0.25F, -0.97F
                   );
 
-                  segment(
+                  // Lower fluffy border
+
+                  earQuad(
                       side,
-                      1.10F, 2.34F,
-                      -0.94F + a,
-                      -0.15F + b,
-                      1.18F + a,
-                      1.22F + b,
-                      HAIR
+                      x1, x2,
+                      ib1, ib2, bottom2, bottom1,
+                      front1, front2,
+                      front2, front1,
+                      color,
+                      0, 0.25F, -0.97F
                   );
 
-                  segment(
-                      side,
-                      2.34F, 3.22F,
-                      -0.15F + b,
-                      0.57F + c,
-                      1.22F + b,
-                      1.25F + c,
-                      HAIR_SHADE
-                  );
+                  // Recessed inner ear
 
-                  segment(
-                      side,
-                      3.22F, 3.66F,
-                      0.57F + c,
-                      1.02F + flex,
-                      1.25F + c,
-                      1.19F + flex,
-                      HAIR_DARK
-                  );
+                  if (inner) {
 
-                  segment(
-                      side,
-                      3.66F, 3.73F,
-                      1.02F + flex,
-                      1.12F + flex,
-                      1.19F + flex,
-                      1.13F + flex,
-                      HAIR_DARK
-                  );
-
-                  int inner = male
-                      ? 0xE0D5C8 : 0xFFE4DD;
-
-                  panel(
-                      side,
-                      0.24F, 1.10F,
-                      -0.90F,
-                      -0.50F + a,
-                      0.81F,
-                      0.87F + a,
-                      -0.52F,
-                      inner
-                  );
-
-                  panel(
-                      side,
-                      1.10F, 2.34F,
-                      -0.50F + a,
-                      0.21F + b,
-                      0.87F + a,
-                      0.93F + b,
-                      -0.52F,
-                      male ? 0xEAE1D8 : 0xFBE9E3
-                  );
-
-                  panel(
-                      side,
-                      2.34F, 3.08F,
-                      0.21F + b,
-                      0.86F + c,
-                      0.93F + b,
-                      1.00F + c,
-                      -0.52F,
-                      inner
-                  );
-
-                  if (detailed) {
-
-                      panel(
+                      earQuad(
                           side,
-                          0.32F, 1.53F,
-                          0.27F,
-                          0.69F + a,
-                          0.74F,
-                          0.82F + a,
-                          -0.55F,
-                          0xFFF6ED
+                          x1, x2,
+                          it1, it2,
+                          center2, center1,
+                          front1, front2,
+                          front2 + inset2,
+                          front1 + inset1,
+                          inside,
+                          0, 0.25F, -0.97F
+                      );
+
+                      earQuad(
+                          side,
+                          x1, x2,
+                          center1, center2,
+                          ib2, ib1,
+                          front1 + inset1,
+                          front2 + inset2,
+                          front2, front1,
+                          male
+                              ? 0xEDE4D9
+                              : 0xFFF1E9,
+                          0, -0.25F, -0.97F
+                      );
+
+                  } else {
+
+                      earQuad(
+                          side,
+                          x1, x2,
+                          it1, it2, ib2, ib1,
+                          front1, front2,
+                          front2, front1,
+                          color,
+                          0, 0, -1
                       );
                   }
+
+                  // Upper rounded back
+
+                  earQuad(
+                      side,
+                      x1, x2,
+                      top1, top2,
+                      center2, center1,
+                      depth1 * 0.48F,
+                      depth2 * 0.48F,
+                      depth2 * 1.18F,
+                      depth1 * 1.18F,
+                      color,
+                      0, -0.45F, 0.89F
+                  );
+
+                  // Lower rounded back
+
+                  earQuad(
+                      side,
+                      x1, x2,
+                      center1, center2,
+                      bottom2, bottom1,
+                      depth1 * 1.18F,
+                      depth2 * 1.18F,
+                      depth2 * 0.48F,
+                      depth1 * 0.48F,
+                      color,
+                      0, 0.45F, 0.89F
+                  );
+
+                  // Upper thickness
+
+                  earQuad(
+                      side,
+                      x1, x2,
+                      top1, top2,
+                      top2, top1,
+                      front1, front2,
+                      depth2 * 0.48F,
+                      depth1 * 0.48F,
+                      color,
+                      0, -1, 0
+                  );
+
+                  // Lower thickness
+
+                  earQuad(
+                      side,
+                      x1, x2,
+                      bottom1, bottom2,
+                      bottom2, bottom1,
+                      front1, front2,
+                      depth2 * 0.48F,
+                      depth1 * 0.48F,
+                      color,
+                      0, 1, 0
+                  );
               }
+
+              private void fluffyEar(
+                  int side,
+                  float flex,
+                  float drop
+              ) {
+
+                  float depthScale =
+                      1.0F - drop * 0.30F;
+
+                  int inner = male
+                      ? 0xE7D8C9
+                      : 0xFFE1DB;
+
+                  int innerLight = male
+                      ? 0xEFE5D8
+                      : 0xFFF0E8;
+
+                  for (int i = 0; i < 6; i++) {
+
+                      int j = i + 1;
+
+                      float center1 = Mth.lerp(
+                          drop,
+                          EAR_CENTER[i],
+                          EAR_DROP_CENTER[i]
+                      ) + flex * EAR_FLEX[i];
+
+                      float center2 = Mth.lerp(
+                          drop,
+                          EAR_CENTER[j],
+                          EAR_DROP_CENTER[j]
+                      ) + flex * EAR_FLEX[j];
+
+                      float width1 = Mth.lerp(
+                          drop,
+                          EAR_WIDTH[i],
+                          EAR_CROUCH_WIDTH[i]
+                      );
+
+                      float width2 = Mth.lerp(
+                          drop,
+                          EAR_WIDTH[j],
+                          EAR_CROUCH_WIDTH[j]
+                      );
+
+                      float depth1 =
+                          EAR_DEPTH[i] * depthScale;
+
+                      float depth2 =
+                          EAR_DEPTH[j] * depthScale;
+
+                      int color = i >= 4
+                          ? HAIR_DARK
+                          : i == 3 ? HAIR_SHADE : HAIR;
+
+                      fluffySegment(
+                          side,
+                          EAR_X[i],
+                          EAR_X[j],
+                          center1,
+                          center2,
+                          width1,
+                          width2,
+                          depth1,
+                          depth2,
+                          color,
+                          i % 2 == 0
+                              ? inner : innerLight,
+                          i < 4
+                      );
+                  }
+
+                  // Close the tiny rounded tip
+
+                  float tipCenter = Mth.lerp(
+                      drop,
+                      EAR_CENTER[6],
+                      EAR_DROP_CENTER[6]
+                  ) + flex;
+
+                  float tipDepth =
+                      EAR_DEPTH[6] * depthScale;
+
+                  float tipWidth = EAR_WIDTH[6];
+
+                  float x = side * EAR_X[6];
+
+                  vertex(
+                      x, tipCenter - tipWidth, -tipDepth,
+                      HAIR_DARK, side, 0, 0
+                  );
+
+                  vertex(
+                      x, tipCenter + tipWidth, -tipDepth,
+                      HAIR_DARK, side, 0, 0
+                  );
+
+                  vertex(
+                      x, tipCenter + tipWidth, tipDepth,
+                      HAIR_DARK, side, 0, 0
+                  );
+
+                  vertex(
+                      x, tipCenter - tipWidth, tipDepth,
+                      HAIR_DARK, side, 0, 0
+                  );
+              }
+
+              // ====================================
+              // HOODIE AND CLOTHING
+              // ====================================
 
               private void body(boolean chest) {
 
@@ -1887,7 +2069,7 @@ jobs:
                       WHITE
                   );
 
-                  // Hood at the back
+                  // Hood
 
                   box(
                       -3.70F, 0.55F, 2.44F,
@@ -1900,6 +2082,8 @@ jobs:
                       6.20F, 0.90F, 0.96F,
                       CLOTH
                   );
+
+                  // Front stripe
 
                   box(
                       -0.43F, 3.10F, -2.63F,
@@ -1932,8 +2116,6 @@ jobs:
                           );
                       }
 
-                      // Hoodie pocket
-
                       box(
                           -2.75F, 7.05F, -2.75F,
                           5.50F, 2.95F, 0.36F,
@@ -1943,7 +2125,7 @@ jobs:
                       return;
                   }
 
-                  // Female blue bow
+                  // Female bow
 
                   for (int side : SIDES) {
 
@@ -1994,7 +2176,7 @@ jobs:
                       0x86BAD3
                   );
 
-                  // Long front hair strands
+                  // Front hair strands
 
                   for (int side : SIDES) {
 
@@ -2036,7 +2218,14 @@ jobs:
                   }
               }
 
-              private void arm(int side, boolean chest) {
+              // ====================================
+              // LAYERED SLEEVES
+              // ====================================
+
+              private void arm(
+                  int side,
+                  boolean chest
+              ) {
 
                   float center = side * (
                       slim ? 0.5F : 1.0F
@@ -2062,19 +2251,24 @@ jobs:
 
                       for (int i = 0; i < 4; i++) {
 
-                          float y = 0.25F + i * 2.10F;
+                          float y =
+                              0.25F + i * 2.10F;
 
-                          float size = total
-                              + (i % 2 == 0 ? 0.36F : 0.22F);
+                          float size =
+                              total + (i % 2 == 0
+                                  ? 0.36F : 0.22F);
 
                           box(
                               center - size / 2.0F,
                               y, -2.72F,
                               size, 1.38F, 5.44F,
-                              i % 2 == 0 ? WHITE : CLOTH
+                              i % 2 == 0
+                                  ? WHITE : CLOTH
                           );
                       }
                   }
+
+                  // Cuffs
 
                   box(
                       center - total / 2.0F - 0.06F,
@@ -2091,6 +2285,10 @@ jobs:
                       WHITE
                   );
               }
+
+              // ====================================
+              // PANTS AND SHOES
+              // ====================================
 
               private void leg(
                   int side,
@@ -2150,14 +2348,18 @@ jobs:
                   }
               }
 
+              // ====================================
+              // DYNAMIC FLUFFY TAIL
+              // ====================================
+
               private void tail() {
 
                   pose.pushPose();
 
                   move(0, 10.35F, 2.20F);
 
-                  int[] colors = male
-                      ? MALE_TAIL : FEMALE_TAIL;
+                  int[] colors =
+                      male ? MALE_TAIL : FEMALE_TAIL;
 
                   float lastYaw = 0;
                   float lastPitch = 0;
@@ -2198,8 +2400,7 @@ jobs:
                               -size / 2.0F - 0.10F,
                               0.15F,
                               size * 0.66F,
-                              0.25F,
-                              1.65F,
+                              0.25F, 1.65F,
                               male ? 0x805541 : 0xB87558
                           );
                       }
@@ -2218,7 +2419,7 @@ jobs:
       - name: Save complete source archive
         uses: actions/upload-artifact@v4
         with:
-          name: CuteFoxAvatar-3.0-Source-Code
+          name: CuteFoxAvatar-3.1-Source-Code
           path: |
             src/
             build.gradle
@@ -2231,19 +2432,25 @@ jobs:
       - name: Compile Minecraft Forge mod
         run: gradle clean build --stacktrace
 
-      - name: Check generated mod
+      - name: Verify generated mod
         run: |
           ls -lah build/libs/
 
-          test -f build/libs/CuteFoxAvatar-Forge-1.20.1-3.0.0.jar
+          test -f build/libs/CuteFoxAvatar-Forge-1.20.1-3.1.0.jar
 
-          jar tf build/libs/CuteFoxAvatar-Forge-1.20.1-3.0.0.jar \
+          jar tf build/libs/CuteFoxAvatar-Forge-1.20.1-3.1.0.jar \
             | grep 'FoxLayer.class'
+
+          jar tf build/libs/CuteFoxAvatar-Forge-1.20.1-3.1.0.jar \
+            | grep 'FoxPhysics.class'
+
+          jar tf build/libs/CuteFoxAvatar-Forge-1.20.1-3.1.0.jar \
+            | grep 'FoxNetwork.class'
 
       - name: Upload finished Minecraft mod
         uses: actions/upload-artifact@v4
         with:
-          name: CuteFoxAvatar-3.0-Duo-Edition
-          path: build/libs/CuteFoxAvatar-Forge-1.20.1-3.0.0.jar
+          name: CuteFoxAvatar-3.1-Fluffy-Duo
+          path: build/libs/CuteFoxAvatar-Forge-1.20.1-3.1.0.jar
           if-no-files-found: error
           retention-days: 30

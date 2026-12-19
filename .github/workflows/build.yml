@@ -1,0 +1,1355 @@
+name: Cute Fox Avatar Build
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+
+      - name: Create project
+        run: |
+          mkdir -p src/main/java/com/cutefox/avatar
+          mkdir -p src/main/resources/META-INF
+          mkdir -p src/main/resources/assets/cutefoxavatar/textures/entity
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  gradlePluginPortal()
+                  maven {
+                      url = 'https://maven.minecraftforge.net/'
+                  }
+              }
+          }
+
+          rootProject.name = 'CuteFoxAvatar'
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx3G
+          org.gradle.daemon=false
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'java'
+              id 'net.minecraftforge.gradle' version '[6.0,6.2)'
+          }
+
+          group = 'com.cutefox.avatar'
+          version = '1.0.0'
+
+          base {
+              archivesName = 'CuteFoxAvatar-Forge-1.20.1'
+          }
+
+          java {
+              toolchain {
+                  languageVersion = JavaLanguageVersion.of(17)
+              }
+          }
+
+          minecraft {
+              mappings channel: 'official', version: '1.20.1'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              minecraft 'net.minecraftforge:forge:1.20.1-47.3.0'
+          }
+
+          tasks.withType(JavaCompile).configureEach {
+              options.encoding = 'UTF-8'
+          }
+
+          tasks.named('jar', Jar).configure {
+              finalizedBy 'reobfJar'
+          }
+          EOF
+
+          cat > src/main/resources/META-INF/mods.toml <<'EOF'
+          modLoader="javafml"
+          loaderVersion="[47,)"
+          license="All Rights Reserved"
+
+          [[mods]]
+          modId="cutefoxavatar"
+          version="1.0.0"
+          displayName="Cute Fox Avatar"
+          displayTest="IGNORE_ALL_VERSION"
+          authors="Cute Fox Avatar"
+
+          description='''
+          A cute fox player avatar with animated ears,
+          layered clothing, hair and a dynamic tail.
+          '''
+
+          [[dependencies.cutefoxavatar]]
+          modId="forge"
+          mandatory=true
+          versionRange="[47,48)"
+          ordering="NONE"
+          side="CLIENT"
+
+          [[dependencies.cutefoxavatar]]
+          modId="minecraft"
+          mandatory=true
+          versionRange="[1.20.1,1.20.2)"
+          ordering="NONE"
+          side="CLIENT"
+          EOF
+
+          cat > src/main/resources/pack.mcmeta <<'EOF'
+          {
+            "pack": {
+              "pack_format": 15,
+              "description": "Cute Fox Avatar Resources"
+            }
+          }
+          EOF
+
+      - name: Generate texture
+        run: |
+          python3 <<'PY'
+          import struct
+          import zlib
+
+          def chunk(kind, data):
+              return (
+                  struct.pack(">I", len(data))
+                  + kind
+                  + data
+                  + struct.pack(
+                      ">I",
+                      zlib.crc32(kind + data) & 0xffffffff
+                  )
+              )
+
+          w = 16
+          h = 16
+
+          raw = b"".join(
+              b"\x00" + bytes([255,255,255,255]) * w
+              for _ in range(h)
+          )
+
+          png = (
+              b"\x89PNG\r\n\x1a\n"
+              + chunk(
+                  b"IHDR",
+                  struct.pack(">2I5B", w,h,8,6,0,0,0)
+              )
+              + chunk(b"IDAT", zlib.compress(raw))
+              + chunk(b"IEND", b"")
+          )
+
+          path = (
+              "src/main/resources/assets/"
+              "cutefoxavatar/textures/entity/white.png"
+          )
+
+          with open(path, "wb") as f:
+              f.write(png)
+          PY
+
+      - name: Create main mod class
+        run: |
+          cat > src/main/java/com/cutefox/avatar/CuteFoxAvatar.java <<'EOF'
+          package com.cutefox.avatar;
+
+          import net.minecraftforge.fml.common.Mod;
+
+          @Mod(CuteFoxAvatar.MOD_ID)
+          public final class CuteFoxAvatar {
+
+              public static final String MOD_ID = "cutefoxavatar";
+
+              public CuteFoxAvatar() {
+              }
+          }
+          EOF
+
+      - name: Create physics engine
+        run: |
+          cat > src/main/java/com/cutefox/avatar/FoxPhysics.java <<'EOF'
+          package com.cutefox.avatar;
+
+          import net.minecraft.client.Minecraft;
+          import net.minecraft.client.player.AbstractClientPlayer;
+          import net.minecraft.util.Mth;
+
+          import net.minecraftforge.api.distmarker.Dist;
+          import net.minecraftforge.event.TickEvent;
+          import net.minecraftforge.eventbus.api.SubscribeEvent;
+          import net.minecraftforge.fml.common.Mod;
+
+          import java.util.Map;
+          import java.util.WeakHashMap;
+
+          @Mod.EventBusSubscriber(
+              modid = CuteFoxAvatar.MOD_ID,
+              value = Dist.CLIENT,
+              bus = Mod.EventBusSubscriber.Bus.FORGE
+          )
+          public final class FoxPhysics {
+
+              public static final int COUNT = 8;
+
+              private static final Map<
+                  AbstractClientPlayer,
+                  FoxPhysics
+              > STATES = new WeakHashMap<>();
+
+              public final float[] yaw = new float[COUNT];
+              public final float[] pitch = new float[COUNT];
+
+              public final float[] oldYaw = new float[COUNT];
+              public final float[] oldPitch = new float[COUNT];
+
+              private final float[] yawSpeed = new float[COUNT];
+              private final float[] pitchSpeed = new float[COUNT];
+
+              public float ears;
+              public float oldEars;
+              public float earSpeed;
+
+              public float hair;
+              public float oldHair;
+              public float hairSpeed;
+
+              public float bounce;
+              public float oldBounce;
+              public float bounceSpeed;
+
+              private float lastBodyYaw;
+              private double lastX;
+              private double lastY;
+              private double lastZ;
+
+              private boolean initialized;
+
+              public static FoxPhysics get(
+                  AbstractClientPlayer player
+              ) {
+                  return STATES.computeIfAbsent(
+                      player,
+                      p -> new FoxPhysics()
+                  );
+              }
+
+              @SubscribeEvent
+              public static void clientTick(
+                  TickEvent.ClientTickEvent event
+              ) {
+                  if (event.phase != TickEvent.Phase.END) {
+                      return;
+                  }
+
+                  Minecraft mc = Minecraft.getInstance();
+
+                  if (mc.level == null) {
+                      STATES.clear();
+                      return;
+                  }
+
+                  if (mc.isPaused()) {
+                      return;
+                  }
+
+                  for (AbstractClientPlayer player :
+                       mc.level.players()) {
+
+                      get(player).update(player);
+                  }
+              }
+
+              private void update(AbstractClientPlayer player) {
+
+                  if (!initialized) {
+                      lastX = player.getX();
+                      lastY = player.getY();
+                      lastZ = player.getZ();
+                      lastBodyYaw = player.yBodyRot;
+
+                      for (int i = 0; i < COUNT; i++) {
+                          pitch[i] = 30.0F - i * 6.0F;
+                          oldPitch[i] = pitch[i];
+                      }
+
+                      initialized = true;
+                  }
+
+                  oldEars = ears;
+                  oldHair = hair;
+                  oldBounce = bounce;
+
+                  System.arraycopy(yaw, 0, oldYaw, 0, COUNT);
+                  System.arraycopy(pitch, 0, oldPitch, 0, COUNT);
+
+                  double dx = player.getX() - lastX;
+                  double dy = player.getY() - lastY;
+                  double dz = player.getZ() - lastZ;
+
+                  float speed = Mth.clamp(
+                      (float) Math.sqrt(dx * dx + dz * dz)
+                          * 5.0F,
+                      0.0F,
+                      1.0F
+                  );
+
+                  float vertical = Mth.clamp(
+                      (float) dy,
+                      -0.8F,
+                      0.8F
+                  );
+
+                  float turn = Mth.clamp(
+                      Mth.wrapDegrees(
+                          player.yBodyRot - lastBodyYaw
+                      ),
+                      -40.0F,
+                      40.0F
+                  );
+
+                  lastX = player.getX();
+                  lastY = player.getY();
+                  lastZ = player.getZ();
+                  lastBodyYaw = player.yBodyRot;
+
+                  float time = player.tickCount;
+
+                  // Animated fox ears
+
+                  float targetEars =
+                      player.isCrouching()
+                      && !player.isPassenger()
+                      ? 1.0F : 0.0F;
+
+                  earSpeed += (targetEars - ears) * 0.32F;
+                  earSpeed *= 0.60F;
+                  ears += earSpeed;
+
+                  ears = Mth.clamp(
+                      ears, -0.04F, 1.04F
+                  );
+
+                  // Hair inertia
+
+                  float targetHair = -turn * 0.35F;
+
+                  hairSpeed +=
+                      (targetHair - hair) * 0.30F;
+
+                  hairSpeed *= 0.66F;
+
+                  hair = Mth.clamp(
+                      hair + hairSpeed,
+                      -14.0F,
+                      14.0F
+                  );
+
+                  float targetBounce =
+                      vertical * 17.0F
+                      + Mth.sin(time * 0.6F)
+                      * speed * 2.5F;
+
+                  bounceSpeed +=
+                      (targetBounce - bounce) * 0.28F;
+
+                  bounceSpeed *= 0.65F;
+
+                  bounce = Mth.clamp(
+                      bounce + bounceSpeed,
+                      -12.0F,
+                      12.0F
+                  );
+
+                  // Dynamic eight-segment tail
+
+                  float wag =
+                      Mth.sin(time * 0.095F) * 12.0F;
+
+                  wag += Mth.sin(time * 0.36F)
+                      * speed * 13.0F;
+
+                  float targetYaw =
+                      wag - turn * 1.3F;
+
+                  float targetPitch =
+                      32.0F
+                      - speed * 19.0F
+                      + vertical * 32.0F;
+
+                  if (player.isCrouching()) {
+                      targetPitch += 8.0F;
+                  }
+
+                  if (player.isSwimming()) {
+                      targetPitch = 1.0F;
+                      targetYaw =
+                          Mth.sin(time * 0.4F) * 22.0F;
+                  }
+
+                  for (int i = COUNT - 1; i >= 0; i--) {
+
+                      float wantedYaw = i == 0
+                          ? targetYaw
+                          : yaw[i - 1];
+
+                      float wantedPitch = i == 0
+                          ? targetPitch
+                          : pitch[i - 1] - 6.0F;
+
+                      float spring =
+                          0.35F - i * 0.012F;
+
+                      yawSpeed[i] +=
+                          (wantedYaw - yaw[i]) * spring;
+
+                      pitchSpeed[i] +=
+                          (wantedPitch - pitch[i])
+                          * spring;
+
+                      yawSpeed[i] *= 0.61F;
+                      pitchSpeed[i] *= 0.61F;
+
+                      yaw[i] = Mth.clamp(
+                          yaw[i] + yawSpeed[i],
+                          -65.0F,
+                          65.0F
+                      );
+
+                      pitch[i] = Mth.clamp(
+                          pitch[i] + pitchSpeed[i],
+                          -50.0F,
+                          65.0F
+                      );
+                  }
+              }
+          }
+          EOF
+
+      - name: Create player renderer
+        run: |
+          cat > src/main/java/com/cutefox/avatar/FoxLayer.java <<'EOF'
+          package com.cutefox.avatar;
+
+          import com.mojang.blaze3d.vertex.PoseStack;
+          import com.mojang.blaze3d.vertex.VertexConsumer;
+          import com.mojang.math.Axis;
+
+          import net.minecraft.client.model.PlayerModel;
+          import net.minecraft.client.model.geom.ModelPart;
+          import net.minecraft.client.model.geom.PartPose;
+
+          import net.minecraft.client.model.geom.builders.CubeListBuilder;
+          import net.minecraft.client.model.geom.builders.LayerDefinition;
+          import net.minecraft.client.model.geom.builders.MeshDefinition;
+
+          import net.minecraft.client.player.AbstractClientPlayer;
+
+          import net.minecraft.client.renderer.MultiBufferSource;
+          import net.minecraft.client.renderer.RenderType;
+
+          import net.minecraft.client.renderer.entity.player.PlayerRenderer;
+          import net.minecraft.client.renderer.entity.layers.RenderLayer;
+
+          import net.minecraft.client.renderer.texture.OverlayTexture;
+
+          import net.minecraft.resources.ResourceLocation;
+          import net.minecraft.util.Mth;
+
+          import net.minecraft.world.entity.EquipmentSlot;
+
+          import net.minecraftforge.api.distmarker.Dist;
+          import net.minecraftforge.client.event.EntityRenderersEvent;
+          import net.minecraftforge.eventbus.api.SubscribeEvent;
+          import net.minecraftforge.fml.common.Mod;
+
+          @Mod.EventBusSubscriber(
+              modid = CuteFoxAvatar.MOD_ID,
+              value = Dist.CLIENT,
+              bus = Mod.EventBusSubscriber.Bus.MOD
+          )
+          public final class FoxLayer extends RenderLayer<
+              AbstractClientPlayer,
+              PlayerModel<AbstractClientPlayer>
+          > {
+
+              private static final ResourceLocation TEXTURE =
+                  new ResourceLocation(
+                      "cutefoxavatar",
+                      "textures/entity/white.png"
+                  );
+
+              // Appearance palette
+
+              private static final int HAIR = 0x986653;
+              private static final int HAIR_LIGHT = 0xAD7963;
+              private static final int HAIR_DARK = 0x714638;
+              private static final int HAIR_SHADE = 0x855645;
+
+              private static final int FACE = 0xEAD3BA;
+              private static final int EYE = 0x35221F;
+
+              private static final int WHITE = 0xEEEDE9;
+              private static final int CLOTH = 0xE0DFDC;
+              private static final int SHADOW = 0xD2D2D0;
+
+              private static final int BLUE = 0x91C4DB;
+              private static final int GREEN = 0xB1CB8A;
+
+              private static final int PANTS = 0x573B33;
+              private static final int PANTS_DARK = 0x3E2A25;
+
+              private final ModelPart cube;
+              private final boolean slim;
+
+              private PoseStack pose;
+              private VertexConsumer buffer;
+              private int light;
+
+              public FoxLayer(
+                  PlayerRenderer renderer,
+                  boolean slim
+              ) {
+                  super(renderer);
+
+                  this.slim = slim;
+
+                  MeshDefinition mesh = new MeshDefinition();
+
+                  mesh.getRoot().addOrReplaceChild(
+                      "cube",
+                      CubeListBuilder.create()
+                          .texOffs(0, 0)
+                          .addBox(0, 0, 0, 1, 1, 1),
+                      PartPose.ZERO
+                  );
+
+                  cube = LayerDefinition.create(
+                      mesh, 16, 16
+                  ).bakeRoot().getChild("cube");
+              }
+
+              @SubscribeEvent
+              public static void addLayers(
+                  EntityRenderersEvent.AddLayers event
+              ) {
+
+                  for (String skin : event.getSkins()) {
+
+                      PlayerRenderer renderer =
+                          event.getSkin(skin);
+
+                      if (renderer != null) {
+                          renderer.addLayer(
+                              new FoxLayer(
+                                  renderer,
+                                  "slim".equals(skin)
+                              )
+                          );
+                      }
+                  }
+              }
+
+              private void box(
+                  float x,
+                  float y,
+                  float z,
+                  float width,
+                  float height,
+                  float depth,
+                  int color
+              ) {
+
+                  float r = ((color >> 16) & 255) / 255.0F;
+                  float g = ((color >> 8) & 255) / 255.0F;
+                  float b = (color & 255) / 255.0F;
+
+                  pose.pushPose();
+
+                  pose.translate(
+                      x / 16.0F,
+                      y / 16.0F,
+                      z / 16.0F
+                  );
+
+                  pose.scale(width, height, depth);
+
+                  cube.render(
+                      pose,
+                      buffer,
+                      light,
+                      OverlayTexture.NO_OVERLAY,
+                      r, g, b, 1.0F
+                  );
+
+                  pose.popPose();
+              }
+
+              private void move(float x, float y, float z) {
+                  pose.translate(
+                      x / 16.0F,
+                      y / 16.0F,
+                      z / 16.0F
+                  );
+              }
+
+              private void rotX(float angle) {
+                  pose.mulPose(
+                      Axis.XP.rotationDegrees(angle)
+                  );
+              }
+
+              private void rotY(float angle) {
+                  pose.mulPose(
+                      Axis.YP.rotationDegrees(angle)
+                  );
+              }
+
+              private void rotZ(float angle) {
+                  pose.mulPose(
+                      Axis.ZP.rotationDegrees(angle)
+                  );
+              }
+
+              @Override
+              public void render(
+                  PoseStack stack,
+                  MultiBufferSource source,
+                  int packedLight,
+                  AbstractClientPlayer player,
+                  float limbSwing,
+                  float limbSwingAmount,
+                  float partialTick,
+                  float ageInTicks,
+                  float netHeadYaw,
+                  float headPitch
+              ) {
+
+                  if (player.isInvisible()
+                      || player.isSpectator()) {
+                      return;
+                  }
+
+                  pose = stack;
+                  light = packedLight;
+
+                  buffer = source.getBuffer(
+                      RenderType.entityCutoutNoCull(TEXTURE)
+                  );
+
+                  FoxPhysics physics = FoxPhysics.get(player);
+
+                  float ears = Mth.lerp(
+                      partialTick,
+                      physics.oldEars,
+                      physics.ears
+                  );
+
+                  float hair = Mth.lerp(
+                      partialTick,
+                      physics.oldHair,
+                      physics.hair
+                  );
+
+                  float bounce = Mth.lerp(
+                      partialTick,
+                      physics.oldBounce,
+                      physics.bounce
+                  );
+
+                  PlayerModel<AbstractClientPlayer> model =
+                      getParentModel();
+
+                  boolean helmet =
+                      !player.getItemBySlot(
+                          EquipmentSlot.HEAD
+                      ).isEmpty();
+
+                  boolean chest =
+                      !player.getItemBySlot(
+                          EquipmentSlot.CHEST
+                      ).isEmpty();
+
+                  boolean leggings =
+                      !player.getItemBySlot(
+                          EquipmentSlot.LEGS
+                      ).isEmpty();
+
+                  boolean boots =
+                      !player.getItemBySlot(
+                          EquipmentSlot.FEET
+                      ).isEmpty();
+
+                  // Head
+
+                  pose.pushPose();
+                  model.head.translateAndRotate(pose);
+
+                  drawHead(
+                      ears,
+                      hair,
+                      bounce,
+                      ageInTicks,
+                      helmet
+                  );
+
+                  pose.popPose();
+
+                  // Body
+
+                  pose.pushPose();
+                  model.body.translateAndRotate(pose);
+
+                  drawBody(chest, hair, bounce);
+
+                  drawTail(physics, partialTick);
+
+                  pose.popPose();
+
+                  // Arms
+
+                  pose.pushPose();
+                  model.leftArm.translateAndRotate(pose);
+
+                  drawArm(1, chest);
+
+                  pose.popPose();
+
+                  pose.pushPose();
+                  model.rightArm.translateAndRotate(pose);
+
+                  drawArm(-1, chest);
+
+                  pose.popPose();
+
+                  // Legs
+
+                  pose.pushPose();
+                  model.leftLeg.translateAndRotate(pose);
+
+                  drawLeg(1, leggings, boots);
+
+                  pose.popPose();
+
+                  pose.pushPose();
+                  model.rightLeg.translateAndRotate(pose);
+
+                  drawLeg(-1, leggings, boots);
+
+                  pose.popPose();
+              }
+
+              private void drawHead(
+                  float ears,
+                  float hair,
+                  float bounce,
+                  float time,
+                  boolean helmet
+              ) {
+
+                  // Face and base head
+
+                  box(
+                      -4.55F, -8.55F, -4.55F,
+                      9.10F, 8.90F, 9.10F,
+                      FACE
+                  );
+
+                  // Hair cap
+
+                  box(
+                      -4.66F, -8.72F, -4.68F,
+                      9.32F, 4.80F, 9.36F,
+                      HAIR
+                  );
+
+                  // Back hair
+
+                  box(
+                      -4.65F, -7.90F, 3.60F,
+                      9.30F, 8.35F, 1.20F,
+                      HAIR_SHADE
+                  );
+
+                  for (int side : new int[]{-1, 1}) {
+
+                      float sideX = side > 0
+                          ? 3.72F : -4.78F;
+
+                      box(
+                          sideX, -7.65F, -4.30F,
+                          1.06F, 7.66F, 8.70F,
+                          HAIR
+                      );
+
+                      box(
+                          sideX, -4.10F, -4.73F,
+                          1.10F, 4.65F, 2.0F,
+                          HAIR_SHADE
+                      );
+
+                      // Eyes
+
+                      float eyeX =
+                          side > 0 ? 1.05F : -2.15F;
+
+                      boolean blink =
+                          time % 103.0F > 100.0F;
+
+                      box(
+                          eyeX,
+                          blink ? -1.47F : -3.02F,
+                          -4.64F,
+                          1.10F,
+                          blink ? 0.24F : 1.80F,
+                          0.13F,
+                          EYE
+                      );
+
+                      if (!blink) {
+                          box(
+                              side > 0 ? 2.15F : -3.10F,
+                              -2.26F,
+                              -4.63F,
+                              0.95F, 1.0F, 0.12F,
+                              WHITE
+                          );
+                      }
+                  }
+
+                  // Front bangs
+
+                  pose.pushPose();
+
+                  move(0, -7.90F, -4.60F);
+
+                  rotZ(hair * 0.18F);
+                  rotX(bounce * 0.15F);
+
+                  box(
+                      -4.30F, 0.0F, -0.26F,
+                      1.65F, 5.85F, 0.85F,
+                      HAIR
+                  );
+
+                  box(
+                      -2.75F, 0.0F, -0.35F,
+                      1.70F, 4.55F, 0.85F,
+                      HAIR_SHADE
+                  );
+
+                  box(
+                      -1.15F, 0.0F, -0.46F,
+                      2.15F, 5.25F, 0.95F,
+                      HAIR
+                  );
+
+                  box(
+                      0.95F, 0.0F, -0.36F,
+                      1.75F, 4.40F, 0.90F,
+                      HAIR_LIGHT
+                  );
+
+                  box(
+                      2.65F, 0.0F, -0.30F,
+                      1.65F, 5.65F, 0.90F,
+                      HAIR
+                  );
+
+                  pose.popPose();
+
+                  // Layered hair on top
+
+                  box(
+                      -3.60F, -8.91F, -3.80F,
+                      3.0F, 0.32F, 4.75F,
+                      HAIR_LIGHT
+                  );
+
+                  box(
+                      0.80F, -8.88F, -2.70F,
+                      2.45F, 0.30F, 5.50F,
+                      HAIR_SHADE
+                  );
+
+                  box(
+                      -1.70F, -8.94F, 1.55F,
+                      2.90F, 0.34F, 2.85F,
+                      HAIR
+                  );
+
+                  // Independent ears
+
+                  for (int side : new int[]{-1, 1}) {
+
+                      pose.pushPose();
+
+                      move(
+                          side * (2.45F + ears * 1.65F),
+                          -8.33F + ears * 2.10F,
+                          -0.85F
+                      );
+
+                      float twitch = 0.0F;
+
+                      if (time % 111.0F < 6.0F) {
+                          twitch = Mth.sin(
+                              (time % 111.0F) * 0.52F
+                          ) * 5.0F;
+                      }
+
+                      rotZ(
+                          side * (
+                              5.0F
+                              + ears * 81.0F
+                              + (side > 0 ? twitch : 0.0F)
+                          )
+                      );
+
+                      rotX(-8.0F + bounce * 0.25F);
+
+                      drawEar();
+
+                      pose.popPose();
+                  }
+              }
+
+              private void drawEar() {
+
+                  // Outer ear, stepped triangle
+
+                  for (int i = 0; i < 8; i++) {
+
+                      float width = 3.75F - i * 0.43F;
+
+                      int color = i >= 6
+                          ? HAIR_DARK
+                          : HAIR;
+
+                      box(
+                          -width / 2.0F,
+                          -0.48F * (i + 1),
+                          -0.65F,
+                          width,
+                          0.53F,
+                          1.30F,
+                          color
+                      );
+
+                      float innerWidth = width - 0.94F;
+
+                      if (innerWidth > 0.18F && i < 6) {
+                          box(
+                              -innerWidth / 2.0F,
+                              -0.48F * (i + 1),
+                              -0.73F,
+                              innerWidth,
+                              0.49F,
+                              0.12F,
+                              i % 2 == 0
+                                  ? WHITE
+                                  : CLOTH
+                          );
+                      }
+                  }
+              }
+
+              private void drawBody(
+                  boolean chest,
+                  float hair,
+                  float bounce
+              ) {
+
+                  float extra = chest ? 0.30F : 0.52F;
+
+                  // Oversized hoodie
+
+                  box(
+                      -4.0F - extra,
+                      -0.30F,
+                      -2.0F - extra,
+                      8.0F + extra * 2.0F,
+                      12.65F,
+                      4.0F + extra * 2.0F,
+                      CLOTH
+                  );
+
+                  if (!chest) {
+
+                      // Collar
+
+                      box(
+                          -3.85F, -0.58F, -2.78F,
+                          7.70F, 1.65F, 5.55F,
+                          WHITE
+                      );
+
+                      // Lower hoodie hem
+
+                      box(
+                          -4.65F, 10.91F, -2.68F,
+                          9.30F, 1.58F, 5.36F,
+                          WHITE
+                      );
+
+                      // Blue front stripe
+
+                      box(
+                          -0.57F, 3.10F, -2.62F,
+                          1.14F, 8.95F, 0.16F,
+                          BLUE
+                      );
+
+                      box(
+                          -0.58F, 3.00F, -2.66F,
+                          1.16F, 0.95F, 0.15F,
+                          GREEN
+                      );
+
+                      // Front strands of hair
+
+                      for (int side : new int[]{-1, 1}) {
+
+                          pose.pushPose();
+
+                          move(side * 2.63F, 0, -2.89F);
+
+                          rotZ(
+                              -side * 5.0F
+                              + hair * 0.35F
+                          );
+
+                          rotX(bounce * 0.24F);
+
+                          box(
+                              -0.64F, 0.0F, -0.26F,
+                              1.28F, 3.20F, 0.58F,
+                              HAIR_DARK
+                          );
+
+                          box(
+                              -0.50F, 3.10F, -0.30F,
+                              1.10F, 2.40F, 0.55F,
+                              HAIR_SHADE
+                          );
+
+                          box(
+                              -0.38F, 5.40F, -0.32F,
+                              0.85F, 1.16F, 0.52F,
+                              HAIR_DARK
+                          );
+
+                          box(
+                              -0.32F, 7.10F, -0.30F,
+                              0.72F, 0.82F, 0.50F,
+                              HAIR_DARK
+                          );
+
+                          pose.popPose();
+                      }
+                  }
+              }
+
+              private void drawArm(
+                  int side,
+                  boolean chest
+              ) {
+
+                  float center = side * (
+                      slim ? 0.5F : 1.0F
+                  );
+
+                  float width = slim ? 3.0F : 4.0F;
+                  float extra = chest ? 0.32F : 0.54F;
+
+                  float total = width + extra * 2.0F;
+
+                  box(
+                      center - total / 2.0F,
+                      -2.30F,
+                      -2.0F - extra,
+                      total,
+                      12.60F,
+                      4.0F + extra * 2.0F,
+                      WHITE
+                  );
+
+                  if (!chest) {
+
+                      // Sleeve folds
+
+                      for (int i = 0; i < 4; i++) {
+
+                          float foldY =
+                              0.25F + i * 2.10F;
+
+                          float size =
+                              total + (i % 2 == 0
+                              ? 0.36F : 0.22F);
+
+                          box(
+                              center - size / 2.0F,
+                              foldY,
+                              -2.72F,
+                              size,
+                              1.38F,
+                              5.44F,
+                              i % 2 == 0
+                                  ? WHITE
+                                  : CLOTH
+                          );
+                      }
+                  }
+
+                  // Light-blue cuff
+
+                  box(
+                      center - total / 2.0F - 0.06F,
+                      8.45F,
+                      -2.63F,
+                      total + 0.12F,
+                      1.12F,
+                      5.26F,
+                      BLUE
+                  );
+
+                  box(
+                      center - total / 2.0F,
+                      9.58F,
+                      -2.56F,
+                      total,
+                      0.78F,
+                      5.12F,
+                      WHITE
+                  );
+              }
+
+              private void drawLeg(
+                  int side,
+                  boolean leggings,
+                  boolean boots
+              ) {
+
+                  float extra = leggings
+                      ? 0.28F : 0.40F;
+
+                  box(
+                      -2.0F - extra,
+                      -0.22F,
+                      -2.0F - extra,
+                      4.0F + extra * 2.0F,
+                      12.40F,
+                      4.0F + extra * 2.0F,
+                      PANTS
+                  );
+
+                  if (!leggings) {
+
+                      // White outer stripes
+
+                      box(
+                          side > 0 ? 2.39F : -2.49F,
+                          0.30F,
+                          -0.55F,
+                          0.10F,
+                          10.85F,
+                          1.05F,
+                          CLOTH
+                      );
+
+                      // White drawstring detail
+
+                      box(
+                          side > 0 ? -1.45F : 0.55F,
+                          0.05F,
+                          -2.50F,
+                          0.90F,
+                          3.20F,
+                          0.16F,
+                          WHITE
+                      );
+
+                      box(
+                          -2.44F,
+                          7.25F,
+                          -2.44F,
+                          4.88F,
+                          1.05F,
+                          4.88F,
+                          PANTS_DARK
+                      );
+                  }
+
+                  if (!boots) {
+
+                      box(
+                          -2.47F,
+                          10.05F,
+                          -2.65F,
+                          4.94F,
+                          1.58F,
+                          5.10F,
+                          PANTS_DARK
+                      );
+
+                      box(
+                          -2.50F,
+                          11.60F,
+                          -2.68F,
+                          5.00F,
+                          0.65F,
+                          5.18F,
+                          CLOTH
+                      );
+                  }
+              }
+
+              private void drawTail(
+                  FoxPhysics physics,
+                  float partial
+              ) {
+
+                  float[] sizes = {
+                      2.55F,
+                      3.25F,
+                      3.85F,
+                      4.35F,
+                      4.40F,
+                      3.95F,
+                      3.15F,
+                      2.15F
+                  };
+
+                  int[] colors = {
+                      0x774638,
+                      0x90553F,
+                      0xA46146,
+                      0xAE6C50,
+                      0xA7654A,
+                      0x985A43,
+                      0x65544D,
+                      0xD9D1C6
+                  };
+
+                  pose.pushPose();
+
+                  move(0.0F, 10.35F, 2.20F);
+
+                  float lastYaw = 0;
+                  float lastPitch = 0;
+
+                  for (int i = 0;
+                       i < FoxPhysics.COUNT;
+                       i++) {
+
+                      float yaw = Mth.lerp(
+                          partial,
+                          physics.oldYaw[i],
+                          physics.yaw[i]
+                      );
+
+                      float pitch = Mth.lerp(
+                          partial,
+                          physics.oldPitch[i],
+                          physics.pitch[i]
+                      );
+
+                      rotY(yaw - lastYaw);
+                      rotX(-(pitch - lastPitch));
+
+                      float size = sizes[i];
+
+                      box(
+                          -size / 2.0F,
+                          -size / 2.0F,
+                          -0.38F,
+                          size,
+                          size,
+                          2.72F,
+                          colors[i]
+                      );
+
+                      if (i >= 2 && i <= 5) {
+
+                          box(
+                              -size * 0.33F,
+                              -size / 2.0F - 0.10F,
+                              0.15F,
+                              size * 0.66F,
+                              0.25F,
+                              1.65F,
+                              0xB87558
+                          );
+                      }
+
+                      move(0, 0, 2.0F);
+
+                      lastYaw = yaw;
+                      lastPitch = pitch;
+                  }
+
+                  pose.popPose();
+              }
+          }
+          EOF
+
+      - name: Save full source code
+        uses: actions/upload-artifact@v4
+        with:
+          name: CuteFoxAvatar-Source-Code
+          path: |
+            src/
+            build.gradle
+            settings.gradle
+            gradle.properties
+            .github/workflows/build.yml
+          include-hidden-files: true
+          retention-days: 30
+
+      - name: Compile Forge mod
+        run: gradle clean build --stacktrace
+
+      - name: Check generated files
+        run: |
+          ls -lah build/libs/
+
+      - name: Downloadable Minecraft mod
+        uses: actions/upload-artifact@v4
+        with:
+          name: CuteFoxAvatar-Forge-1.20.1
+          path: |
+            build/libs/*.jar
+            !build/libs/*-sources.jar
+            !build/libs/*-javadoc.jar
+          if-no-files-found: error
+          retention-days: 30

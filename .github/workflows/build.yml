@@ -1,4 +1,4 @@
-name: Cute Fox Avatar 3.1 Fluffy Duo
+name: Family Life - Automatic Mod Builder
 
 on:
   push:
@@ -13,11 +13,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
 
       - name: Install Java 17
         uses: actions/setup-java@v4
@@ -30,12 +28,15 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Create Forge project
+      - name: Create project
+        shell: bash
         run: |
-          mkdir -p src/main/java/com/cutefox/avatar
+          mkdir -p src/main/java/com/familylife
           mkdir -p src/main/resources/META-INF
-          mkdir -p src/main/resources/assets/cutefoxavatar/textures
-          mkdir -p src/main/resources/assets/cutefoxavatar/lang
+          mkdir -p src/main/resources/assets/familylife/lang
+          mkdir -p src/main/resources/assets/familylife/models/item
+          mkdir -p src/main/resources/assets/familylife/textures/item
+          mkdir -p src/main/resources/data/familylife/recipes
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
@@ -47,12 +48,13 @@ jobs:
               }
           }
 
-          rootProject.name = 'CuteFoxAvatar'
+          rootProject.name = 'familylife'
           EOF
 
           cat > gradle.properties <<'EOF'
-          org.gradle.jvmargs=-Xmx3G
+          org.gradle.jvmargs=-Xmx4G
           org.gradle.daemon=false
+          org.gradle.workers.max=2
           EOF
 
           cat > build.gradle <<'EOF'
@@ -61,17 +63,15 @@ jobs:
               id 'net.minecraftforge.gradle' version '[6.0,6.2)'
           }
 
-          group = 'com.cutefox.avatar'
-          version = '3.1.0'
+          group = 'com.familylife'
+          version = '1.1.0'
 
           base {
-              archivesName = 'CuteFoxAvatar-Forge-1.20.1'
+              archivesName = 'familylife'
           }
 
           java {
-              toolchain {
-                  languageVersion = JavaLanguageVersion.of(17)
-              }
+              toolchain.languageVersion = JavaLanguageVersion.of(17)
           }
 
           minecraft {
@@ -83,7 +83,7 @@ jobs:
           }
 
           dependencies {
-              minecraft 'net.minecraftforge:forge:1.20.1-47.3.0'
+              minecraft 'net.minecraftforge:forge:1.20.1-47.2.0'
           }
 
           tasks.withType(JavaCompile).configureEach {
@@ -91,6 +91,13 @@ jobs:
           }
 
           tasks.named('jar', Jar).configure {
+              manifest {
+                  attributes([
+                      'Implementation-Title': 'Family Life',
+                      'Implementation-Version': '1.1.0',
+                      'Implementation-Vendor': 'FamilyLife'
+                  ])
+              }
               finalizedBy 'reobfJar'
           }
           EOF
@@ -98,33 +105,28 @@ jobs:
           cat > src/main/resources/META-INF/mods.toml <<'EOF'
           modLoader="javafml"
           loaderVersion="[47,)"
-          license="All Rights Reserved"
+          license="MIT"
 
           [[mods]]
-          modId="cutefoxavatar"
-          version="3.1.0"
-          displayName="Cute Fox Avatar - Fluffy Duo"
-          authors="Cute Fox Avatar"
-
+          modId="familylife"
+          version="1.1.0"
+          displayName="Family Life"
+          authors="FamilyLife"
           description='''
-          Male and female fox avatars.
-          Volumetric fluffy ears.
-          Animated hair and dynamic tail.
-          Shift + G to switch appearance.
-          Multiplayer synchronization.
+          Отношения, любовь, свадьба и семейная жизнь.
           '''
 
-          [[dependencies.cutefoxavatar]]
+          [[dependencies.familylife]]
           modId="forge"
           mandatory=true
-          versionRange="[47,48)"
+          versionRange="[47.2.0,48)"
           ordering="NONE"
           side="BOTH"
 
-          [[dependencies.cutefoxavatar]]
+          [[dependencies.familylife]]
           modId="minecraft"
           mandatory=true
-          versionRange="[1.20.1,1.20.2)"
+          versionRange="[1.20.1]"
           ordering="NONE"
           side="BOTH"
           EOF
@@ -133,2324 +135,1360 @@ jobs:
           {
             "pack": {
               "pack_format": 15,
-              "description": "Cute Fox Avatar 3.1"
+              "description": "Family Life 1.1.0"
             }
           }
           EOF
 
-          cat > src/main/resources/assets/cutefoxavatar/lang/ru_ru.json <<'EOF'
-          {
-            "key.categories.cutefoxavatar": "Cute Fox Avatar",
-            "key.cutefoxavatar.switch": "Сменить пол персонажа"
-          }
-          EOF
-
-          cat > src/main/resources/assets/cutefoxavatar/lang/en_us.json <<'EOF'
-          {
-            "key.categories.cutefoxavatar": "Cute Fox Avatar",
-            "key.cutefoxavatar.switch": "Switch fox appearance"
-          }
-          EOF
-
-      - name: Generate texture
+      - name: Generate main mod
+        shell: bash
         run: |
-          python3 <<'PY'
-          import struct
-          import zlib
-          from pathlib import Path
+          cat > src/main/java/com/familylife/FamilyLife.java <<'EOF'
+          package com.familylife;
 
-          def chunk(name, data):
-              return (
-                  struct.pack(">I", len(data))
-                  + name
-                  + data
-                  + struct.pack(
-                      ">I",
-                      zlib.crc32(name + data) & 0xffffffff
-                  )
-              )
-
-          w = 16
-          h = 16
-
-          raw = b"".join(
-              b"\x00" + bytes([255,255,255,255]) * w
-              for _ in range(h)
-          )
-
-          png = (
-              b"\x89PNG\r\n\x1a\n"
-              + chunk(
-                  b"IHDR",
-                  struct.pack(">2I5B", w,h,8,6,0,0,0)
-              )
-              + chunk(b"IDAT", zlib.compress(raw))
-              + chunk(b"IEND", b"")
-          )
-
-          Path(
-              "src/main/resources/assets/"
-              "cutefoxavatar/textures/white.png"
-          ).write_bytes(png)
-          PY
-
-      - name: Create main mod
-        run: |
-          cat > src/main/java/com/cutefox/avatar/CuteFoxAvatar.java <<'EOF'
-          package com.cutefox.avatar;
-
+          import net.minecraft.world.item.Item;
+          import net.minecraft.world.item.CreativeModeTabs;
+          import net.minecraftforge.common.MinecraftForge;
+          import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
+          import net.minecraftforge.eventbus.api.IEventBus;
           import net.minecraftforge.fml.common.Mod;
+          import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+          import net.minecraftforge.registries.DeferredRegister;
+          import net.minecraftforge.registries.ForgeRegistries;
+          import net.minecraftforge.registries.RegistryObject;
 
-          @Mod(CuteFoxAvatar.MOD_ID)
-          public final class CuteFoxAvatar {
+          @Mod(FamilyLife.ID)
+          public class FamilyLife {
 
-              public static final String MOD_ID = "cutefoxavatar";
+              public static final String ID = "familylife";
 
-              public CuteFoxAvatar() {
-                  FoxNetwork.register();
+              public static final DeferredRegister<Item> ITEMS =
+                  DeferredRegister.create(ForgeRegistries.ITEMS, ID);
+
+              public static final RegistryObject<Item> GOLD =
+                  ITEMS.register("gold_ring",
+                      () -> new Item(new Item.Properties().stacksTo(1)));
+
+              public static final RegistryObject<Item> DIAMOND =
+                  ITEMS.register("diamond_ring",
+                      () -> new Item(new Item.Properties().stacksTo(1)));
+
+              public static final RegistryObject<Item> NETHERITE =
+                  ITEMS.register("netherite_ring",
+                      () -> new Item(new Item.Properties().stacksTo(1).fireResistant()));
+
+              public static final RegistryObject<Item> BOUQUET =
+                  ITEMS.register("bouquet",
+                      () -> new Item(new Item.Properties().stacksTo(16)));
+
+              public FamilyLife() {
+                  IEventBus bus =
+                      FMLJavaModLoadingContext.get().getModEventBus();
+
+                  ITEMS.register(bus);
+                  bus.addListener(this::creativeTab);
+
+                  MinecraftForge.EVENT_BUS.register(new FamilyEvents());
+              }
+
+              private void creativeTab(BuildCreativeModeTabContentsEvent event) {
+                  if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
+                      event.accept(GOLD.get());
+                      event.accept(DIAMOND.get());
+                      event.accept(NETHERITE.get());
+                      event.accept(BOUQUET.get());
+                  }
               }
           }
           EOF
 
-      - name: Create multiplayer networking
+      - name: Generate relationship database
+        shell: bash
         run: |
-          cat > src/main/java/com/cutefox/avatar/FoxNetwork.java <<'EOF'
-          package com.cutefox.avatar;
+          cat > src/main/java/com/familylife/FamilyData.java <<'EOF'
+          package com.familylife;
 
-          import net.minecraft.network.FriendlyByteBuf;
-          import net.minecraft.resources.ResourceLocation;
-          import net.minecraft.server.level.ServerPlayer;
+          import net.minecraft.nbt.CompoundTag;
+          import net.minecraft.server.level.ServerLevel;
+          import net.minecraft.world.level.saveddata.SavedData;
 
-          import net.minecraftforge.network.NetworkDirection;
-          import net.minecraftforge.network.NetworkEvent;
-          import net.minecraftforge.network.NetworkRegistry;
-          import net.minecraftforge.network.PacketDistributor;
-          import net.minecraftforge.network.simple.SimpleChannel;
-
-          import java.util.HashMap;
-          import java.util.Map;
-          import java.util.Optional;
           import java.util.UUID;
-          import java.util.function.Supplier;
 
-          public final class FoxNetwork {
+          public class FamilyData extends SavedData {
 
-              private static final String VERSION = "3";
+              private CompoundTag root = new CompoundTag();
 
-              private static final String DATA_KEY =
-                  "CuteFoxAvatarMale";
+              public static FamilyData get(ServerLevel level) {
+                  return level.getServer()
+                      .overworld()
+                      .getDataStorage()
+                      .computeIfAbsent(
+                          FamilyData::load,
+                          FamilyData::new,
+                          "familylife_data"
+                      );
+              }
 
-              public static final Map<UUID, Boolean> CLIENT_STYLES =
-                  new HashMap<>();
+              public static FamilyData load(CompoundTag tag) {
+                  FamilyData data = new FamilyData();
+                  data.root = tag.copy();
+                  return data;
+              }
 
-              public static final SimpleChannel CHANNEL =
-                  NetworkRegistry.newSimpleChannel(
-                      new ResourceLocation(
-                          CuteFoxAvatar.MOD_ID,
-                          "network"
-                      ),
-                      () -> VERSION,
-                      VERSION::equals,
-                      VERSION::equals
-                  );
+              @Override
+              public CompoundTag save(CompoundTag tag) {
+                  tag.merge(root);
+                  return tag;
+              }
 
-              public static void register() {
+              public static String pair(UUID a, UUID b) {
+                  return a.compareTo(b) < 0
+                      ? a + "_" + b
+                      : b + "_" + a;
+              }
 
-                  CHANNEL.registerMessage(
-                      0,
-                      SetStyle.class,
-                      SetStyle::encode,
-                      SetStyle::decode,
-                      SetStyle::handle,
-                      Optional.of(NetworkDirection.PLAY_TO_SERVER)
-                  );
+              public int points(UUID a, UUID b) {
+                  return root.getInt("points_" + pair(a,b));
+              }
 
-                  CHANNEL.registerMessage(
-                      1,
-                      SyncStyle.class,
-                      SyncStyle::encode,
-                      SyncStyle::decode,
-                      SyncStyle::handle,
-                      Optional.of(NetworkDirection.PLAY_TO_CLIENT)
+              public void add(UUID a, UUID b, int amount) {
+                  int value = Math.max(0,
+                      Math.min(10000, points(a,b) + amount));
+          root.putInt("points_" + pair(a,b), value);
+                  setDirty();
+              }
+
+              public UUID spouse(UUID id) {
+                  String key = "spouse_" + id;
+                  return root.hasUUID(key) ? root.getUUID(key) : null;
+              }
+
+              public boolean married(UUID a, UUID b) {
+                  return b.equals(spouse(a)) && a.equals(spouse(b));
+              }
+
+              public String name(UUID id) {
+                  String value = root.getString("name_" + id);
+                  return value.isEmpty() ? "Неизвестно" : value;
+              }
+
+              public void remember(UUID id, String name) {
+                  root.putString("name_" + id, name);
+                  setDirty();
+              }
+
+              public void marry(UUID a, UUID b, long time) {
+                  root.putUUID("spouse_" + a, b);
+                  root.putUUID("spouse_" + b, a);
+                  root.putLong("wedding_" + pair(a,b), time);
+                  setDirty();
+              }
+
+              public void divorce(UUID a) {
+                  UUID b = spouse(a);
+                  if (b == null) return;
+
+                  root.remove("spouse_" + a);
+                  root.remove("spouse_" + b);
+                  root.remove("wedding_" + pair(a,b));
+                  setDirty();
+              }
+
+              public long days(UUID a, UUID b, long time) {
+                  long wedding = root.getLong("wedding_" + pair(a,b));
+                  return Math.max(0L, (time - wedding) / 24000L);
+              }
+
+              public int children(UUID a, UUID b) {
+                  return root.getInt("children_" + pair(a,b));
+              }
+
+              public void child(UUID a, UUID b, UUID child) {
+                  String key = pair(a,b);
+                  int count = children(a,b) + 1;
+                  root.putInt("children_" + key, count);
+                  root.putUUID("child_" + key + "_" + count, child);
+                  setDirty();
+              }
+
+              public boolean lovers(UUID a, UUID b) {
+                  return root.getBoolean("lovers_" + pair(a,b));
+              }
+
+              public void confess(UUID a, UUID b) {
+                  root.putBoolean("lovers_" + pair(a,b), true);
+                  setDirty();
+              }
+
+              public String status(UUID a, UUID b) {
+                  if (married(a,b)) return "Супруги";
+                  if (lovers(a,b)) return "Влюблённые";
+
+                  int p = points(a,b);
+
+                  if (p >= 300) return "Близкие друзья";
+                  if (p >= 150) return "Друзья";
+                  if (p >= 50) return "Знакомые";
+
+                  return "Незнакомцы";
+              }
+          }
+          EOF
+
+      - name: Generate interaction system
+        shell: bash
+        run: |
+          cat > src/main/java/com/familylife/FamilyEvents.java <<'EOF'
+          package com.familylife;
+
+          import com.mojang.brigadier.arguments.StringArgumentType;
+          import net.minecraft.ChatFormatting;
+          import net.minecraft.commands.Commands;
+          import net.minecraft.commands.arguments.UuidArgument;
+          import net.minecraft.core.particles.ParticleTypes;
+          import net.minecraft.network.chat.ClickEvent;
+          import net.minecraft.network.chat.Component;
+          import net.minecraft.network.chat.MutableComponent;
+          import net.minecraft.server.level.ServerLevel;
+          import net.minecraft.server.level.ServerPlayer;
+          import net.minecraft.sounds.SoundEvents;
+          import net.minecraft.sounds.SoundSource;
+          import net.minecraft.world.entity.EntityType;
+          import net.minecraft.world.entity.npc.Villager;
+          import net.minecraft.world.item.ItemStack;
+          import net.minecraftforge.event.RegisterCommandsEvent;
+          import net.minecraftforge.event.TickEvent;
+          import net.minecraftforge.event.entity.player.PlayerEvent;
+          import net.minecraftforge.event.server.ServerStoppedEvent;
+          import net.minecraftforge.eventbus.api.SubscribeEvent;
+
+          import java.util.*;
+
+          public class FamilyEvents {
+
+              private record Request(
+                  UUID sender,
+                  UUID target,
+                  String action,
+                  long expires,
+                  UUID token
+              ) {}
+
+              private final Map<UUID, Request> requests = new HashMap<>();
+              private final Map<UUID, Long> cooldown = new HashMap<>();
+
+              private static final Map<String,String> ACTIONS = Map.of(
+                  "hug", "Обнять",
+                  "kiss", "Поцеловать",
+                  "hand", "Взять за руку",
+                  "pat", "Погладить по голове",
+                  "gift", "Подарить букет",
+                  "love", "Признаться в любви",
+                  "marry", "Вступить в брак",
+                  "child", "Усыновить ребёнка",
+                  "dance", "Потанцевать"
+              );
+
+              private long time(ServerPlayer player) {
+                  return player.getServer().overworld().getGameTime();
+              }
+
+              private void msg(ServerPlayer player, String text) {
+                  player.sendSystemMessage(
+                      Component.literal("§d♥ §f" + text)
                   );
               }
 
-              public static void sendStyle(boolean male) {
-                  CHANNEL.sendToServer(new SetStyle(male));
+              private boolean near(ServerPlayer a, ServerPlayer b) {
+                  return a != null && b != null
+                      && a != b
+                      && a.isAlive()
+                      && b.isAlive()
+                      && !a.isSpectator()
+                      && !b.isSpectator()
+                      && a.level() == b.level()
+                      && a.distanceToSqr(b) <= 25.0
+                      && a.hasLineOfSight(b);
               }
 
-              public static boolean isMale(UUID uuid) {
-                  return CLIENT_STYLES.getOrDefault(uuid, false);
+              private ItemStack findRing(ServerPlayer player) {
+                  for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+                      ItemStack stack = player.getInventory().getItem(i);
+
+                      if (stack.is(FamilyLife.GOLD.get())
+                          || stack.is(FamilyLife.DIAMOND.get())
+                          || stack.is(FamilyLife.NETHERITE.get())) {
+                          return stack;
+                      }
+                  }
+                  return ItemStack.EMPTY;
               }
 
-              public record SetStyle(boolean male) {
+              private ItemStack findBouquet(ServerPlayer player) {
+                  for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+                      ItemStack stack = player.getInventory().getItem(i);
+                      if (stack.is(FamilyLife.BOUQUET.get())) return stack;
+                  }
+                  return ItemStack.EMPTY;
+              }
 
-                  public static void encode(
-                      SetStyle message,
-                      FriendlyByteBuf buffer
-                  ) {
-                      buffer.writeBoolean(message.male());
+              private void hearts(ServerPlayer player) {
+                  player.serverLevel().sendParticles(
+                      ParticleTypes.HEART,
+                      player.getX(),
+                      player.getY() + 1.9,
+                      player.getZ(),
+                      12,
+                      0.3, 0.25, 0.3,
+                      0.02
+                  );
+              }
+
+              private void info(ServerPlayer player) {
+                  FamilyData data = FamilyData.get(player.serverLevel());
+                  UUID id = player.getUUID();
+                  UUID other = data.spouse(id);
+
+                  msg(player, "§d§lМоя семья");
+
+                  if (other == null) {
+                      msg(player, "Ты пока не состоишь в браке.");
+                      msg(player, "Ctrl + ПКМ по игроку — взаимодействия.");
+                      return;
+                  }
+          msg(player, "Партнёр: §d" + data.name(other));
+                  msg(player, "Статус: §aСупруги");
+                  msg(player, "Очки отношений: §d" + data.points(id,other));
+                  msg(player, "Дней в браке: §e" +
+                      data.days(id,other,time(player)));
+                  msg(player, "Детей принято в семью: §b" +
+                      data.children(id,other));
+                  msg(player, "Семейный чат: §e/fam сообщение");
+              }
+
+              private boolean check(
+                  ServerPlayer a,
+                  ServerPlayer b,
+                  String action
+              ) {
+                  FamilyData data = FamilyData.get(a.serverLevel());
+                  UUID x = a.getUUID();
+                  UUID y = b.getUUID();
+
+                  if (action.equals("marry")) {
+                      if (data.spouse(x) != null || data.spouse(y) != null) {
+                          msg(a, "Один из вас уже состоит в браке.");
+                          return false;
+                      }
+
+                      if (!data.lovers(x,y)) {
+                          msg(a, "Сначала признайтесь друг другу в любви.");
+                          return false;
+                      }
+
+                      if (findRing(a).isEmpty()) {
+                          msg(a, "Для предложения необходимо кольцо.");
+                          return false;
+                      }
                   }
 
-                  public static SetStyle decode(
-                      FriendlyByteBuf buffer
-                  ) {
-                      return new SetStyle(buffer.readBoolean());
+                  if (action.equals("love")) {
+                      if (data.spouse(x) != null || data.spouse(y) != null) {
+                          msg(a, "Один из вас уже состоит в браке.");
+                          return false;
+                      }
+
+                      if (data.lovers(x,y)) {
+                          msg(a, "Вы уже признались друг другу в любви.");
+                          return false;
+                      }
                   }
 
-                  public static void handle(
-                      SetStyle message,
-                      Supplier<NetworkEvent.Context> supplier
-                  ) {
+                  if (action.equals("gift") && findBouquet(a).isEmpty()) {
+                      msg(a, "Необходим букет цветов.");
+                      return false;
+                  }
 
-                      NetworkEvent.Context context =
-                          supplier.get();
+                  if (action.equals("child")) {
+                      if (!data.married(x,y)) {
+                          msg(a, "Сначала нужно заключить брак.");
+                          return false;
+                      }
 
-                      context.enqueueWork(() -> {
+                      if (data.children(x,y) >= 5) {
+                          msg(a, "В семье уже пять детей.");
+                          return false;
+                      }
+                  }
 
-                          ServerPlayer sender =
-                              context.getSender();
+                  return true;
+              }
 
-                          if (sender == null
-                              || sender.getServer() == null) {
+              private void request(
+                  ServerPlayer source,
+                  UUID targetId,
+                  String action
+              ) {
+                  ServerPlayer target = source.getServer()
+                      .getPlayerList().getPlayer(targetId);
+
+                  if (!near(source,target)) {
+                      msg(source, "Подойди ближе к игроку.");
+                      return;
+                  }
+
+                  if (action.equals("stats")) {
+                      FamilyData data = FamilyData.get(source.serverLevel());
+
+                      msg(source, "Отношения с §d" +
+                          target.getName().getString());
+
+                      msg(source, "Статус: §b" +
+                          data.status(source.getUUID(),targetId));
+
+                      msg(source, "Очки: §d" +
+                          data.points(source.getUUID(),targetId));
+
+                      return;
+                  }
+
+                  if (!ACTIONS.containsKey(action)) return;
+
+                  long now = time(source);
+
+                  if (cooldown.getOrDefault(source.getUUID(),0L) > now) {
+                      msg(source, "Подожди немного.");
+                      return;
+                  }
+
+                  Request old = requests.get(targetId);
+
+                  if (old != null && old.expires() > now) {
+                      msg(source, "Игрок ещё не ответил на предыдущий запрос.");
+                      return;
+                  }
+          if (!check(source,target,action)) return;
+
+                  UUID token = UUID.randomUUID();
+
+                  Request r = new Request(
+                      source.getUUID(),
+                      targetId,
+                      action,
+                      now + 600,
+                      token
+                  );
+
+                  requests.put(targetId,r);
+                  cooldown.put(source.getUUID(),now + 60);
+
+                  msg(source, "Запрос отправлен: §d" + ACTIONS.get(action));
+
+                  msg(target, "§d" + source.getName().getString()
+                      + " §fпредлагает: §d" + ACTIONS.get(action));
+
+                  MutableComponent yes = Component.literal("[Принять]")
+                      .withStyle(style -> style
+                          .withColor(ChatFormatting.GREEN)
+                          .withBold(true)
+                          .withClickEvent(new ClickEvent(
+                              ClickEvent.Action.RUN_COMMAND,
+                              "/flaccept " + token
+                          )));
+
+                  MutableComponent no = Component.literal("[Отклонить]")
+                      .withStyle(style -> style
+                          .withColor(ChatFormatting.RED)
+                          .withBold(true)
+                          .withClickEvent(new ClickEvent(
+                              ClickEvent.Action.RUN_COMMAND,
+                              "/fldecline " + token
+                          )));
+
+                  target.sendSystemMessage(
+                      Component.literal("  ")
+                          .append(yes)
+                          .append("     ")
+                          .append(no)
+                  );
+
+                  msg(target, "На ответ есть 30 секунд.");
+              }
+
+              private void answer(
+                  ServerPlayer target,
+                  UUID token,
+                  boolean accept
+              ) {
+                  Request r = requests.get(target.getUUID());
+
+                  if (r == null
+                      || !r.token().equals(token)
+                      || r.expires() < time(target)) {
+                      msg(target, "Запрос недействителен или устарел.");
+                      return;
+                  }
+
+                  requests.remove(target.getUUID());
+
+                  ServerPlayer source = target.getServer()
+                      .getPlayerList().getPlayer(r.sender());
+
+                  if (!accept) {
+                      msg(target, "Запрос отклонён.");
+                      if (source != null) msg(source, "Запрос отклонён.");
+                      return;
+                  }
+
+                  if (!near(source,target)) {
+                      msg(target, "Игрок слишком далеко.");
+                      return;
+                  }
+
+                  if (!check(source,target,r.action())) return;
+
+                  FamilyData data = FamilyData.get(source.serverLevel());
+
+                  UUID a = source.getUUID();
+                  UUID b = target.getUUID();
+
+                  data.remember(a, source.getName().getString());
+                  data.remember(b, target.getName().getString());
+
+                  int points = 0;
+                  String text = "";
+
+                  switch (r.action()) {
+
+                      case "hug" -> {
+                          points = 12;
+                          text = "Вы обнялись ♥";
+                      }
+
+                      case "kiss" -> {
+                          points = 20;
+                          text = "Вы поцеловались ♥";
+                      }
+
+                      case "hand" -> {
+                          points = 8;
+                          text = "Вы взялись за руки.";
+                      }
+
+                      case "pat" -> {
+                          points = 7;
+                          text = "Нежное поглаживание по голове.";
+                      }
+          case "dance" -> {
+                          points = 15;
+                          text = "Вы потанцевали вместе.";
+                      }
+
+                      case "love" -> {
+                          data.confess(a,b);
+                          points = 50;
+                          text = "Теперь вы влюблены друг в друга ♥";
+                      }
+
+                      case "gift" -> {
+                          ItemStack bouquet = findBouquet(source);
+                          if (bouquet.isEmpty()) return;
+
+                          ItemStack gift = bouquet.split(1);
+
+                          if (!target.getInventory().add(gift)) {
+                              target.drop(gift,false);
+                          }
+
+                          points = 25;
+                          text = "Букет цветов подарен.";
+                      }
+
+                      case "marry" -> {
+                          ItemStack ring = findRing(source);
+                          if (ring.isEmpty()) return;
+
+                          ring.shrink(1);
+                          data.marry(a,b,time(source));
+
+                          points = 150;
+                          text = "Поздравляем! Теперь вы супруги ♥";
+
+                          source.serverLevel().playSound(
+                              null,
+                              source.blockPosition(),
+                              SoundEvents.PLAYER_LEVELUP,
+                              SoundSource.PLAYERS,
+                              1.0F,
+                              1.0F
+                          );
+                      }
+
+                      case "child" -> {
+                          ServerLevel level = source.serverLevel();
+
+                          Villager child = EntityType.VILLAGER.create(level);
+
+                          if (child == null) return;
+
+                          String[] names = {
+                              "Саша", "Миша", "Алиса", "Соня",
+                              "Максим", "Вика", "Даша", "Артём",
+                              "София", "Даня"
+                          };
+
+                          String name = names[
+                              source.getRandom().nextInt(names.length)
+                          ];
+
+                          child.moveTo(
+                              source.getX(),
+                              source.getY(),
+                              source.getZ(),
+                              source.getYRot(),
+                              0
+                          );
+
+                          child.setAge(-24000);
+                          child.setPersistenceRequired();
+                          child.setCustomName(Component.literal(name));
+                          child.setCustomNameVisible(true);
+
+                          child.getPersistentData().putUUID(
+                              "FamilyParentA",a
+                          );
+
+                          child.getPersistentData().putUUID(
+                              "FamilyParentB",b
+                          );
+
+                          if (!level.addFreshEntity(child)) {
+                              msg(source, "Не удалось создать ребёнка.");
                               return;
                           }
 
-                          sender.getPersistentData().putBoolean(
-                              DATA_KEY,
-                              message.male()
-                          );
+                          data.child(a,b,child.getUUID());
 
-                          CHANNEL.send(
-                              PacketDistributor.ALL.noArg(),
-                              new SyncStyle(
-                                  sender.getUUID(),
-                                  message.male()
-                              )
-                          );
+                          points = 100;
+                          text = "В вашей семье появился ребёнок: " + name;
+                      }
 
-                          for (ServerPlayer other :
-                              sender.getServer()
-                                  .getPlayerList()
-                                  .getPlayers()) {
+                      default -> {
+                          return;
+                      }
+                  }
 
-                              if (other == sender) {
-                                  continue;
+                  data.add(a,b,points);
+
+                  msg(source,text);
+                  msg(target,text);
+
+                  msg(source,"§d+" + points + " очков отношений");
+                  msg(target,"§d+" + points + " очков отношений");
+
+                  hearts(source);
+                  hearts(target);
+          source.serverLevel().playSound(
+                      null,
+                      source.blockPosition(),
+                      SoundEvents.EXPERIENCE_ORB_PICKUP,
+                      SoundSource.PLAYERS,
+                      0.65F,
+                      1.15F
+                  );
+              }
+
+              @SubscribeEvent
+              public void registerCommands(RegisterCommandsEvent event) {
+
+                  var dispatcher = event.getDispatcher();
+
+                  dispatcher.register(
+                      Commands.literal("fl")
+                          .then(Commands.argument(
+                              "action",
+                              StringArgumentType.word()
+                          ).then(Commands.argument(
+                              "target",
+                              UuidArgument.uuid()
+                          ).executes(ctx -> {
+                              request(
+                                  ctx.getSource().getPlayerOrException(),
+                                  UuidArgument.getUuid(ctx,"target"),
+                                  StringArgumentType.getString(ctx,"action")
+                              );
+                              return 1;
+                          })))
+                  );
+
+                  dispatcher.register(
+                      Commands.literal("flaccept")
+                          .then(Commands.argument(
+                              "token",
+                              UuidArgument.uuid()
+                          ).executes(ctx -> {
+                              answer(
+                                  ctx.getSource().getPlayerOrException(),
+                                  UuidArgument.getUuid(ctx,"token"),
+                                  true
+                              );
+                              return 1;
+                          }))
+                  );
+
+                  dispatcher.register(
+                      Commands.literal("fldecline")
+                          .then(Commands.argument(
+                              "token",
+                              UuidArgument.uuid()
+                          ).executes(ctx -> {
+                              answer(
+                                  ctx.getSource().getPlayerOrException(),
+                                  UuidArgument.getUuid(ctx,"token"),
+                                  false
+                              );
+                              return 1;
+                          }))
+                  );
+
+                  dispatcher.register(
+                      Commands.literal("family")
+                          .executes(ctx -> {
+                              info(ctx.getSource().getPlayerOrException());
+                              return 1;
+                          })
+                  );
+
+                  dispatcher.register(
+                      Commands.literal("fam")
+                          .then(Commands.argument(
+                              "message",
+                              StringArgumentType.greedyString()
+                          ).executes(ctx -> {
+
+                              ServerPlayer p =
+                                  ctx.getSource().getPlayerOrException();
+
+                              FamilyData data =
+                                  FamilyData.get(p.serverLevel());
+
+                              UUID partner = data.spouse(p.getUUID());
+
+                              if (partner == null) {
+                                  msg(p,"Ты не состоишь в браке.");
+                                  return 0;
                               }
 
-                              boolean male =
-                                  other.getPersistentData()
-                                      .getBoolean(DATA_KEY);
+                              ServerPlayer other =
+                                  p.getServer().getPlayerList()
+                                      .getPlayer(partner);
 
-                              CHANNEL.send(
-                                  PacketDistributor.PLAYER.with(
-                                      () -> sender
-                                  ),
-                                  new SyncStyle(
-                                      other.getUUID(),
-                                      male
-                                  )
-                              );
-                          }
-                      });
+                              if (other == null) {
+                                  msg(p,"Партнёр не в сети.");
+                                  return 0;
+                              }
+          String text =
+                                  StringArgumentType.getString(ctx,"message");
 
-                      context.setPacketHandled(true);
+                              String line = "§d[Семья] §f" +
+                                  p.getName().getString() + ": " + text;
+
+                              p.sendSystemMessage(Component.literal(line));
+                              other.sendSystemMessage(Component.literal(line));
+
+                              return 1;
+                          }))
+                  );
+
+                  dispatcher.register(
+                      Commands.literal("divorce")
+                          .executes(ctx -> {
+                              ServerPlayer p =
+                                  ctx.getSource().getPlayerOrException();
+
+                              msg(p,"Для подтверждения: /divorce confirm");
+                              return 1;
+                          })
+                          .then(Commands.literal("confirm")
+                              .executes(ctx -> {
+
+                                  ServerPlayer p =
+                                      ctx.getSource().getPlayerOrException();
+
+                                  FamilyData data =
+                                      FamilyData.get(p.serverLevel());
+
+                                  UUID partner = data.spouse(p.getUUID());
+
+                                  if (partner == null) {
+                                      msg(p,"Ты не состоишь в браке.");
+                                      return 0;
+                                  }
+
+                                  ServerPlayer other =
+                                      p.getServer().getPlayerList()
+                                          .getPlayer(partner);
+
+                                  data.divorce(p.getUUID());
+
+                                  msg(p,"Брак расторгнут.");
+
+                                  if (other != null) {
+                                      msg(other,"Брак расторгнут.");
+                                  }
+
+                                  return 1;
+                              }))
+                  );
+              }
+
+              @SubscribeEvent
+              public void onTick(TickEvent.PlayerTickEvent e) {
+
+                  if (e.phase != TickEvent.Phase.END) return;
+                  if (!(e.player instanceof ServerPlayer p)) return;
+                  if (p.tickCount % 200 != 0) return;
+
+                  long now = time(p);
+
+                  Request request = requests.get(p.getUUID());
+
+                  if (request != null && request.expires() <= now) {
+                      requests.remove(p.getUUID());
+                  }
+
+                  FamilyData data = FamilyData.get(p.serverLevel());
+                  UUID spouse = data.spouse(p.getUUID());
+
+                  if (spouse == null) return;
+
+                  ServerPlayer other =
+                      p.getServer().getPlayerList().getPlayer(spouse);
+
+                  if (other == null) return;
+                  if (other.level() != p.level()) return;
+                  if (p.distanceToSqr(other) > 64) return;
+
+                  if (p.getHealth() < p.getMaxHealth()) {
+                      p.heal(0.5F);
+                  }
+
+                  if (p.tickCount % 1200 == 0
+                      && p.getUUID().compareTo(spouse) < 0) {
+                      data.add(p.getUUID(),spouse,1);
                   }
               }
 
-              public record SyncStyle(
-                  UUID uuid,
-                  boolean male
-              ) {
+              @SubscribeEvent
+              public void logout(PlayerEvent.PlayerLoggedOutEvent event) {
+                  UUID id = event.getEntity().getUUID();
 
-                  public static void encode(
-                      SyncStyle message,
-                      FriendlyByteBuf buffer
-                  ) {
-                      buffer.writeUUID(message.uuid());
-                      buffer.writeBoolean(message.male());
-                  }
+                  requests.remove(id);
+                  cooldown.remove(id);
 
-                  public static SyncStyle decode(
-                      FriendlyByteBuf buffer
-                  ) {
-                      return new SyncStyle(
-                          buffer.readUUID(),
-                          buffer.readBoolean()
-                      );
-                  }
+                  requests.entrySet().removeIf(
+                      entry -> entry.getValue().sender().equals(id)
+                  );
+              }
 
-                  public static void handle(
-                      SyncStyle message,
-                      Supplier<NetworkEvent.Context> supplier
-                  ) {
-
-                      NetworkEvent.Context context =
-                          supplier.get();
-
-                      context.enqueueWork(() ->
-                          CLIENT_STYLES.put(
-                              message.uuid(),
-                              message.male()
-                          )
-                      );
-
-                      context.setPacketHandled(true);
-                  }
+              @SubscribeEvent
+              public void stop(ServerStoppedEvent event) {
+                  requests.clear();
+                  cooldown.clear();
               }
           }
           EOF
-
-      - name: Create Shift G controls
+          - name: Generate client controls
+        shell: bash
         run: |
-          cat > src/main/java/com/cutefox/avatar/FoxControls.java <<'EOF'
-          package com.cutefox.avatar;
+          cat > src/main/java/com/familylife/ClientEvents.java <<'EOF'
+          package com.familylife;
 
           import com.mojang.blaze3d.platform.InputConstants;
-
           import net.minecraft.client.KeyMapping;
           import net.minecraft.client.Minecraft;
-          import net.minecraft.client.player.LocalPlayer;
-          import net.minecraft.network.chat.Component;
-
+          import net.minecraft.world.entity.player.Player;
+          import net.minecraft.world.phys.EntityHitResult;
           import net.minecraftforge.api.distmarker.Dist;
+          import net.minecraftforge.client.event.InputEvent;
           import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
           import net.minecraftforge.client.settings.KeyConflictContext;
-          import net.minecraftforge.client.settings.KeyModifier;
-
           import net.minecraftforge.event.TickEvent;
           import net.minecraftforge.eventbus.api.SubscribeEvent;
           import net.minecraftforge.fml.common.Mod;
-          import net.minecraftforge.fml.loading.FMLPaths;
-
           import org.lwjgl.glfw.GLFW;
 
-          import java.nio.file.Files;
-          import java.nio.file.Path;
-          import java.io.IOException;
-
           @Mod.EventBusSubscriber(
-              modid = CuteFoxAvatar.MOD_ID,
-              value = Dist.CLIENT,
-              bus = Mod.EventBusSubscriber.Bus.MOD
+              modid = FamilyLife.ID,
+              value = Dist.CLIENT
           )
-          public final class FoxControls {
+          public class ClientEvents {
 
-              public static final KeyMapping SWITCH =
+              public static final KeyMapping FAMILY_KEY =
                   new KeyMapping(
-                      "key.cutefoxavatar.switch",
+                      "key.familylife.family",
                       KeyConflictContext.IN_GAME,
-                      KeyModifier.SHIFT,
                       InputConstants.Type.KEYSYM,
-                      GLFW.GLFW_KEY_G,
-                      "key.categories.cutefoxavatar"
+                      GLFW.GLFW_KEY_H,
+                      "category.familylife"
                   );
-
-              private static final Path FILE =
-                  FMLPaths.CONFIGDIR.get()
-                      .resolve("cutefoxavatar-style.txt");
-
-              @SubscribeEvent
-              public static void register(
-                  RegisterKeyMappingsEvent event
-              ) {
-                  event.register(SWITCH);
-              }
-
-              public static boolean load() {
-
-                  try {
-                      return Files.exists(FILE)
-                          && Files.readString(FILE)
-                              .trim()
-                              .equalsIgnoreCase("male");
-                  } catch (IOException ignored) {
-                      return false;
-                  }
-              }
-
-              public static void save(boolean male) {
-
-                  try {
-                      Files.createDirectories(FILE.getParent());
-
-                      Files.writeString(
-                          FILE,
-                          male ? "male" : "female"
-                      );
-                  } catch (IOException ignored) {
-                  }
-              }
 
               @Mod.EventBusSubscriber(
-                  modid = CuteFoxAvatar.MOD_ID,
+                  modid = FamilyLife.ID,
                   value = Dist.CLIENT,
-                  bus = Mod.EventBusSubscriber.Bus.FORGE
+                  bus = Mod.EventBusSubscriber.Bus.MOD
               )
-              public static final class Events {
-
-                  private static LocalPlayer previousPlayer;
-                  private static boolean male;
-                  private static int cooldown;
+              public static class Keys {
 
                   @SubscribeEvent
-                  public static void tick(
-                      TickEvent.ClientTickEvent event
-                  ) {
-
-                      if (event.phase != TickEvent.Phase.END) {
-                          return;
-                      }
-
-                      Minecraft mc = Minecraft.getInstance();
-
-                      if (mc.player == null
-                          || mc.level == null
-                          || mc.getConnection() == null) {
-
-                          previousPlayer = null;
-                          FoxNetwork.CLIENT_STYLES.clear();
-                          return;
-                      }
-
-                      if (previousPlayer != mc.player) {
-
-                          previousPlayer = mc.player;
-                          male = load();
-
-                          FoxNetwork.CLIENT_STYLES.put(
-                              mc.player.getUUID(),
-                              male
-                          );
-
-                          FoxNetwork.sendStyle(male);
-                      }
-
-                      if (cooldown > 0) {
-                          cooldown--;
-                      }
-
-                      while (SWITCH.consumeClick()) {
-
-                          if (cooldown > 0
-                              || mc.screen != null) {
-                              continue;
-                          }
-
-                          cooldown = 10;
-
-                          male = !male;
-                          save(male);
-
-                          FoxNetwork.CLIENT_STYLES.put(
-                              mc.player.getUUID(),
-                              male
-                          );
-
-                          FoxNetwork.sendStyle(male);
-
-                          mc.player.displayClientMessage(
-                              Component.literal(
-                                  male
-                                      ? "§bЛис §7— мужской образ"
-                                      : "§dЛисичка §7— женский образ"
-                              ),
-                              true
-                          );
-                      }
+                  public static void register(RegisterKeyMappingsEvent event) {
+                      event.register(FAMILY_KEY);
                   }
-              }
-          }
-          EOF
-
-      - name: Create physics engine
-        run: |
-          cat > src/main/java/com/cutefox/avatar/FoxPhysics.java <<'EOF'
-          package com.cutefox.avatar;
-
-          import net.minecraft.client.Minecraft;
-          import net.minecraft.client.player.AbstractClientPlayer;
-          import net.minecraft.util.Mth;
-
-          import net.minecraftforge.api.distmarker.Dist;
-          import net.minecraftforge.event.TickEvent;
-          import net.minecraftforge.eventbus.api.SubscribeEvent;
-          import net.minecraftforge.fml.common.Mod;
-
-          import java.util.Map;
-          import java.util.WeakHashMap;
-
-          @Mod.EventBusSubscriber(
-              modid = CuteFoxAvatar.MOD_ID,
-              value = Dist.CLIENT,
-              bus = Mod.EventBusSubscriber.Bus.FORGE
-          )
-          public final class FoxPhysics {
-
-              private static final Map<
-                  AbstractClientPlayer,
-                  FoxPhysics
-              > STATES = new WeakHashMap<>();
-
-              public static final int COUNT = 8;
-
-              public final float[] yaw = new float[COUNT];
-              public final float[] pitch = new float[COUNT];
-
-              public final float[] oldYaw = new float[COUNT];
-              public final float[] oldPitch = new float[COUNT];
-
-              private final float[] yawSpeed = new float[COUNT];
-              private final float[] pitchSpeed = new float[COUNT];
-
-              public final float[] ear = new float[2];
-              public final float[] oldEar = new float[2];
-
-              private final float[] earSpeed = new float[2];
-
-              public final float[] flex = new float[2];
-              public final float[] oldFlex = new float[2];
-
-              private final float[] flexSpeed = new float[2];
-
-              public float hair;
-              public float oldHair;
-
-              public float bounce;
-              public float oldBounce;
-
-              public float drop;
-              public float oldDrop;
-
-              public float back;
-              public float oldBack;
-
-              private float dropSpeed;
-              private float backSpeed;
-              private float hairSpeed;
-              private float bounceSpeed;
-
-              private double lastX;
-              private double lastY;
-              private double lastZ;
-
-              private float lastYaw;
-              private float lastHead;
-              private float lastVertical;
-
-              private boolean initialized;
-
-              public static FoxPhysics get(
-                  AbstractClientPlayer player
-              ) {
-                  return STATES.computeIfAbsent(
-                      player,
-                      p -> new FoxPhysics()
-                  );
               }
 
               @SubscribeEvent
-              public static void tick(
-                  TickEvent.ClientTickEvent event
+              public static void onInput(
+                  InputEvent.InteractionKeyMappingTriggered event
               ) {
-
-                  if (event.phase != TickEvent.Phase.END) {
-                      return;
-                  }
+                  if (!event.isUseItem()) return;
 
                   Minecraft mc = Minecraft.getInstance();
 
-                  if (mc.level == null || mc.player == null) {
-                      STATES.clear();
-                      return;
-                  }
+                  if (mc.player == null || mc.screen != null) return;
 
-                  if (mc.isPaused()) {
-                      return;
-                  }
+                  long window = mc.getWindow().getWindow();
 
-                  for (AbstractClientPlayer player :
-                      mc.level.players()) {
+                  boolean ctrl =
+                      InputConstants.isKeyDown(
+                          window, GLFW.GLFW_KEY_LEFT_CONTROL
+                      )
+                      || InputConstants.isKeyDown(
+                          window, GLFW.GLFW_KEY_RIGHT_CONTROL
+                      );
 
-                      if (player.distanceToSqr(mc.player)
-                          <= 1024.0D) {
+                  if (!ctrl) return;
 
-                          get(player).update(player);
-                      }
-                  }
+                  if (!(mc.hitResult instanceof EntityHitResult hit)) return;
+                  if (!(hit.getEntity() instanceof Player other)) return;
+
+                  if (other == mc.player) return;
+                  if (other.distanceToSqr(mc.player) > 25) return;
+
+                  event.setSwingHand(false);
+                  event.setCanceled(true);
+
+                  mc.setScreen(new InteractionScreen(
+                      other.getUUID(),
+                      other.getName().getString()
+                  ));
               }
 
-              private void update(
-                  AbstractClientPlayer player
-              ) {
+              @SubscribeEvent
+              public static void clientTick(TickEvent.ClientTickEvent event) {
+                  if (event.phase != TickEvent.Phase.END) return;
 
-                  if (!initialized) {
+                  Minecraft mc = Minecraft.getInstance();
 
-                      lastX = player.getX();
-                      lastY = player.getY();
-                      lastZ = player.getZ();
-
-                      lastYaw = player.yBodyRot;
-                      lastHead = player.getYHeadRot();
-
-                      for (int i = 0; i < COUNT; i++) {
-                          pitch[i] = 30.0F - i * 6.0F;
-                          oldPitch[i] = pitch[i];
+                  while (FAMILY_KEY.consumeClick()) {
+                      if (mc.player != null && mc.screen == null) {
+                          mc.player.connection.sendCommand("family");
                       }
-
-                      ear[0] = 4.0F;
-                      ear[1] = 4.0F;
-                      oldEar[0] = 4.0F;
-                      oldEar[1] = 4.0F;
-
-                      initialized = true;
-                  }
-
-                  oldHair = hair;
-                  oldBounce = bounce;
-                  oldDrop = drop;
-                  oldBack = back;
-
-                  System.arraycopy(yaw, 0, oldYaw, 0, COUNT);
-                  System.arraycopy(pitch, 0, oldPitch, 0, COUNT);
-
-                  double dx = player.getX() - lastX;
-                  double dy = player.getY() - lastY;
-                  double dz = player.getZ() - lastZ;
-
-                  float speed = Mth.clamp(
-                      (float)Math.sqrt(dx * dx + dz * dz)
-                          * 5.0F,
-                      0.0F, 1.0F
-                  );
-
-                  float vertical = Mth.clamp(
-                      (float)dy,
-                      -0.8F, 0.8F
-                  );
-
-                  float turn = Mth.clamp(
-                      Mth.wrapDegrees(
-                          player.yBodyRot - lastYaw
-                      ),
-                      -40.0F, 40.0F
-                  );
-
-                  float headTurn = Mth.clamp(
-                      Mth.wrapDegrees(
-                          player.getYHeadRot() - lastHead
-                      ),
-                      -40.0F, 40.0F
-                  );
-
-                  float impact = Mth.clamp(
-                      vertical - lastVertical,
-                      -0.85F, 0.85F
-                  );
-
-                  lastX = player.getX();
-                  lastY = player.getY();
-                  lastZ = player.getZ();
-
-                  lastYaw = player.yBodyRot;
-                  lastHead = player.getYHeadRot();
-                  lastVertical = vertical;
-
-                  float time = player.tickCount;
-
-                  // Smooth crouching
-
-                  float targetDrop =
-                      player.isCrouching()
-                      && !player.isPassenger()
-                      ? 1.0F : 0.0F;
-
-                  dropSpeed +=
-                      (targetDrop - drop) * 0.38F;
-
-                  dropSpeed *= 0.57F;
-
-                  drop = Mth.clamp(
-                      drop + dropSpeed,
-                      -0.035F,
-                      1.035F
-                  );
-
-                  // Backward ear inertia
-
-                  float targetBack =
-                      speed * 9.0F
-                      + (player.isSprinting() ? 12.0F : 0)
-                      + vertical * 16.0F;
-
-                  backSpeed +=
-                      (targetBack - back) * 0.27F;
-
-                  backSpeed *= 0.65F;
-
-                  back = Mth.clamp(
-                      back + backSpeed,
-                      -18.0F, 35.0F
-                  );
-
-                  // Independent ear springs
-
-                  for (int i = 0; i < 2; i++) {
-
-                      oldEar[i] = ear[i];
-                      oldFlex[i] = flex[i];
-
-                      float side = i == 0 ? -1 : 1;
-
-                      float idle =
-                          Mth.sin(time * 0.09F + i * 1.5F)
-                          * 1.10F;
-
-                      float walking =
-                          Mth.sin(time * 0.55F + i * 0.6F)
-                          * speed * 3.8F;
-
-                      int phase = Math.floorMod(
-                          player.tickCount
-                          + i * 83
-                          + player.getId() * 17,
-                          187
-                      );
-
-                      float twitch = phase < 8
-                          ? Mth.sin(phase * 0.45F) * 9.0F
-                          : 0.0F;
-
-                      float wanted =
-                          4.0F
-                          + drop * 86.0F
-                          + idle
-                          + walking
-                          + twitch
-                          - headTurn * side * 0.20F
-                          + impact * 23.0F;
-
-                      earSpeed[i] +=
-                          (wanted - ear[i])
-                          * (i == 0 ? 0.39F : 0.36F);
-
-                      earSpeed[i] *= 0.59F;
-
-                      ear[i] = Mth.clamp(
-                          ear[i] + earSpeed[i],
-                          -8.0F, 104.0F
-                      );
-
-                      float flexTarget =
-                          -earSpeed[i] * 0.034F
-                          + impact * 0.60F
-                          + idle * 0.04F;
-
-                      flexSpeed[i] +=
-                          (flexTarget - flex[i]) * 0.32F;
-
-                      flexSpeed[i] *= 0.66F;
-
-                      flex[i] = Mth.clamp(
-                          flex[i] + flexSpeed[i],
-                          -0.48F, 0.55F
-                      );
-                  }
-
-                  // Hair physics
-
-                  hairSpeed +=
-                      (-headTurn * 0.34F - hair) * 0.30F;
-
-                  hairSpeed *= 0.66F;
-
-                  hair = Mth.clamp(
-                      hair + hairSpeed,
-                      -15.0F, 15.0F
-                  );
-
-                  float wantedBounce =
-                      vertical * 15.0F
-                      + Mth.sin(time * 0.65F)
-                      * speed * 2.50F;
-
-                  bounceSpeed +=
-                      (wantedBounce - bounce) * 0.27F;
-
-                  bounceSpeed *= 0.65F;
-
-                  bounce = Mth.clamp(
-                      bounce + bounceSpeed,
-                      -12.0F, 12.0F
-                  );
-
-                  // Dynamic tail physics
-
-                  float targetYaw =
-                      Mth.sin(time * 0.095F) * 12.0F
-                      + Mth.sin(time * 0.36F)
-                      * speed * 12.0F
-                      - turn * 1.25F;
-
-                  float targetPitch =
-                      31.0F
-                      - speed * 18.0F
-                      + vertical * 30.0F;
-
-                  if (player.isCrouching()) {
-                      targetPitch += 6.0F;
-                  }
-
-                  if (player.isSwimming()) {
-                      targetPitch = 0;
-                      targetYaw =
-                          Mth.sin(time * 0.42F) * 22.0F;
-                  }
-
-                  for (int i = COUNT - 1; i >= 0; i--) {
-
-                      float wantedYaw = i == 0
-                          ? targetYaw : yaw[i - 1];
-
-                      float wantedPitch = i == 0
-                          ? targetPitch
-                          : pitch[i - 1] - 6.0F;
-
-                      float stiffness =
-                          0.35F - i * 0.012F;
-
-                      yawSpeed[i] +=
-                          (wantedYaw - yaw[i])
-                          * stiffness;
-
-                      pitchSpeed[i] +=
-                          (wantedPitch - pitch[i])
-                          * stiffness;
-
-                      yawSpeed[i] *= 0.61F;
-                      pitchSpeed[i] *= 0.61F;
-
-                      yaw[i] = Mth.clamp(
-                          yaw[i] + yawSpeed[i],
-                          -65.0F, 65.0F
-                      );
-
-                      pitch[i] = Mth.clamp(
-                          pitch[i] + pitchSpeed[i],
-                          -50.0F, 65.0F
-                      );
                   }
               }
           }
           EOF
 
-      - name: Create Fluffy Duo renderer
+      - name: Generate Russian interaction menu
+        shell: bash
         run: |
-          cat > src/main/java/com/cutefox/avatar/FoxLayer.java <<'EOF'
-          package com.cutefox.avatar;
+          cat > src/main/java/com/familylife/InteractionScreen.java <<'EOF'
+          package com.familylife;
 
-          import com.mojang.blaze3d.vertex.PoseStack;
-          import com.mojang.blaze3d.vertex.VertexConsumer;
-          import com.mojang.math.Axis;
+          import net.minecraft.client.gui.GuiGraphics;
+          import net.minecraft.client.gui.components.Button;
+          import net.minecraft.client.gui.screens.Screen;
+          import net.minecraft.network.chat.Component;
+          import java.util.UUID;
 
-          import net.minecraft.client.Minecraft;
-          import net.minecraft.client.model.PlayerModel;
-          import net.minecraft.client.model.geom.ModelPart;
-          import net.minecraft.client.model.geom.PartPose;
+          public class InteractionScreen extends Screen {
 
-          import net.minecraft.client.model.geom.builders.CubeListBuilder;
-          import net.minecraft.client.model.geom.builders.LayerDefinition;
-          import net.minecraft.client.model.geom.builders.MeshDefinition;
+              private final UUID target;
+              private final String playerName;
 
-          import net.minecraft.client.player.AbstractClientPlayer;
+              private long opened;
 
-          import net.minecraft.client.renderer.MultiBufferSource;
-          import net.minecraft.client.renderer.RenderType;
-
-          import net.minecraft.client.renderer.entity.player.PlayerRenderer;
-          import net.minecraft.client.renderer.entity.layers.RenderLayer;
-
-          import net.minecraft.client.renderer.texture.OverlayTexture;
-          import net.minecraft.resources.ResourceLocation;
-
-          import net.minecraft.util.Mth;
-          import net.minecraft.world.entity.EquipmentSlot;
-
-          import net.minecraftforge.api.distmarker.Dist;
-          import net.minecraftforge.client.event.EntityRenderersEvent;
-          import net.minecraftforge.eventbus.api.SubscribeEvent;
-          import net.minecraftforge.fml.common.Mod;
-
-          @Mod.EventBusSubscriber(
-              modid = CuteFoxAvatar.MOD_ID,
-              value = Dist.CLIENT,
-              bus = Mod.EventBusSubscriber.Bus.MOD
-          )
-          public final class FoxLayer extends RenderLayer<
-              AbstractClientPlayer,
-              PlayerModel<AbstractClientPlayer>
-          > {
-
-              private static final ResourceLocation TEXTURE =
-                  new ResourceLocation(
-                      "cutefoxavatar",
-                      "textures/white.png"
-                  );
-
-              private static final int[] SIDES = {-1, 1};
-
-              private static final float[] TAIL_SIZE = {
-                  2.55F, 3.25F, 3.85F, 4.35F,
-                  4.40F, 3.95F, 3.15F, 2.15F
+              private static final String[][] ACTIONS = {
+                  {"hug", "Обнять"},
+                  {"kiss", "Поцеловать"},
+                  {"hand", "Взять за руку"},
+                  {"pat", "Погладить"},
+                  {"gift", "Подарить букет"},
+                  {"dance", "Потанцевать"},
+                  {"love", "Признаться в любви"},
+                  {"marry", "Предложить брак"},
+                  {"child", "Усыновить ребёнка"},
+                  {"stats", "Отношения"}
               };
 
-              private static final int[] FEMALE_TAIL = {
-                  0x774638, 0x90553F,
-                  0xA46146, 0xAE6C50,
-                  0xA7654A, 0x985A43,
-                  0x65544D, 0xF1E8DB
-              };
-
-              private static final int[] MALE_TAIL = {
-                  0x493129, 0x57382B,
-                  0x694434, 0x754B39,
-                  0x704535, 0x623C30,
-                  0x3C302C, 0xD5CBC0
-              };
-
-              // Volumetric ear profile
-              // Root to rounded tip
-
-              private static final float[] EAR_X = {
-                  -0.30F, 0.58F, 1.47F,
-                  2.38F, 3.10F, 3.63F, 3.85F
-              };
-
-              private static final float[] EAR_WIDTH = {
-                  1.85F, 1.77F, 1.48F,
-                  1.04F, 0.60F, 0.23F, 0.035F
-              };
-
-              private static final float[] EAR_CROUCH_WIDTH = {
-                  1.32F, 1.16F, 0.89F,
-                  0.57F, 0.30F, 0.12F, 0.035F
-              };
-
-              private static final float[] EAR_DEPTH = {
-                  1.05F, 0.99F, 0.85F,
-                  0.66F, 0.43F, 0.22F, 0.09F
-              };
-
-              private static final float[] EAR_CENTER = {
-                  0.00F, 0.06F, 0.16F,
-                  0.26F, 0.34F, 0.39F, 0.40F
-              };
-
-              private static final float[] EAR_DROP_CENTER = {
-                  -0.17F, 0.02F, 0.31F,
-                  0.66F, 0.94F, 1.11F, 1.15F
-              };
-
-              private static final float[] EAR_FLEX = {
-                  0.00F, 0.08F, 0.28F,
-                  0.52F, 0.76F, 1.00F, 1.00F
-              };
-
-              private final ModelPart cube;
-              private final boolean slim;
-
-              private PoseStack pose;
-              private VertexConsumer buffer;
-
-              private int light;
-              private FoxPhysics physics;
-
-              private boolean male;
-              private boolean detailed;
-
-              private float partial;
-              private float hairSwing;
-              private float bounce;
-
-              private int HAIR;
-              private int HAIR_LIGHT;
-              private int HAIR_DARK;
-              private int HAIR_SHADE;
-
-              private int FACE;
-              private int EYE;
-
-              private int WHITE;
-              private int CLOTH;
-              private int BLUE;
-
-              private int PANTS;
-              private int PANTS_DARK;
-
-              public FoxLayer(
-                  PlayerRenderer renderer,
-                  boolean slim
-              ) {
-                  super(renderer);
-
-                  this.slim = slim;
-
-                  MeshDefinition mesh =
-                      new MeshDefinition();
-
-                  mesh.getRoot().addOrReplaceChild(
-                      "cube",
-                      CubeListBuilder.create()
-                          .texOffs(0, 0)
-                          .addBox(0, 0, 0, 1, 1, 1),
-                      PartPose.ZERO
-                  );
-
-                  cube = LayerDefinition.create(
-                      mesh, 16, 16
-                  ).bakeRoot().getChild("cube");
+              public InteractionScreen(UUID target, String name) {
+                  super(Component.literal("Семейная жизнь"));
+                  this.target = target;
+                  this.playerName = name;
               }
 
-              @SubscribeEvent
-              public static void addLayers(
-                  EntityRenderersEvent.AddLayers event
-              ) {
+              @Override
+              protected void init() {
 
-                  for (String skin : event.getSkins()) {
+                  opened = System.currentTimeMillis();
 
-                      PlayerRenderer renderer =
-                          event.getSkin(skin);
+                  int panelWidth = Math.min(width - 12, 316);
+                  int buttonWidth = (panelWidth - 24) / 2;
+                  int left = (width - panelWidth) / 2 + 8;
+                  int top = height / 2 - 55;
 
-                      if (renderer != null) {
-                          renderer.addLayer(
-                              new FoxLayer(
-                                  renderer,
-                                  "slim".equals(skin)
-                              )
-                          );
-                      }
+                  for (int i = 0; i < ACTIONS.length; i++) {
+
+                      String command = ACTIONS[i][0];
+                      String label = ACTIONS[i][1];
+
+                      int x = left + (i % 2) * (buttonWidth + 8);
+                      int y = top + (i / 2) * 23;
+
+                      addRenderableWidget(
+                          Button.builder(
+                              Component.literal(label),
+                              button -> send(command)
+                          )
+                          .bounds(x,y,buttonWidth,20)
+                          .build()
+                      );
                   }
-              }
 
-              private void palette() {
-
-                  HAIR = male ? 0x684435 : 0xA66D55;
-                  HAIR_LIGHT = male ? 0x805846 : 0xC18A6C;
-                  HAIR_DARK = male ? 0x422B25 : 0x754638;
-                  HAIR_SHADE = male ? 0x57372D : 0x935D49;
-
-                  FACE = male ? 0xE7C7AC : 0xF3DCC7;
-                  EYE = male ? 0x352822 : 0x49302C;
-
-                  WHITE = male ? 0x454850 : 0xF5F1EA;
-                  CLOTH = male ? 0x393D46 : 0xEAE5DF;
-
-                  BLUE = male ? 0x7F9FB2 : 0x9DCFE5;
-
-                  PANTS = male ? 0x34343B : 0x66463B;
-                  PANTS_DARK = male ? 0x25262C : 0x49332D;
-              }
-
-              private void box(
-                  float x, float y, float z,
-                  float w, float h, float d,
-                  int color
-              ) {
-
-                  float r = ((color >> 16) & 255) / 255.0F;
-                  float g = ((color >> 8) & 255) / 255.0F;
-                  float b = (color & 255) / 255.0F;
-
-                  pose.pushPose();
-
-                  pose.translate(
-                      x / 16.0F,
-                      y / 16.0F,
-                      z / 16.0F
-                  );
-
-                  pose.scale(w, h, d);
-
-                  cube.render(
-                      pose, buffer, light,
-                      OverlayTexture.NO_OVERLAY,
-                      r, g, b, 1.0F
-                  );
-
-                  pose.popPose();
-              }
-
-              private void move(
-                  float x, float y, float z
-              ) {
-                  pose.translate(
-                      x / 16.0F,
-                      y / 16.0F,
-                      z / 16.0F
+                  addRenderableWidget(
+                      Button.builder(
+                          Component.literal("Закрыть"),
+                          button -> onClose()
+                      )
+                      .bounds(width / 2 - 55,top + 120,110,20)
+                      .build()
                   );
               }
 
-              private void rx(float angle) {
-                  pose.mulPose(
-                      Axis.XP.rotationDegrees(angle)
-                  );
-              }
+              private void send(String action) {
+                  if (minecraft != null && minecraft.player != null) {
+                      minecraft.player.connection.sendCommand(
+                          "fl " + action + " " + target
+                      );
+                  }
 
-              private void ry(float angle) {
-                  pose.mulPose(
-                      Axis.YP.rotationDegrees(angle)
-                  );
-              }
-
-              private void rz(float angle) {
-                  pose.mulPose(
-                      Axis.ZP.rotationDegrees(angle)
-                  );
+                  onClose();
               }
 
               @Override
               public void render(
-                  PoseStack stack,
-                  MultiBufferSource source,
-                  int packedLight,
-                  AbstractClientPlayer player,
-                  float limbSwing,
-                  float limbSwingAmount,
-                  float partialTick,
-                  float age,
-                  float netHeadYaw,
-                  float headPitch
+                  GuiGraphics graphics,
+                  int mouseX,
+                  int mouseY,
+                  float partialTick
               ) {
+                  renderBackground(graphics);
 
-                  if (player.isInvisible()
-                      || player.isSpectator()) {
-                      return;
-                  }
+                  int cx = width / 2;
+                  int cy = height / 2;
+                  int w = Math.min(width - 12,316);
 
-                  var local = Minecraft.getInstance().player;
+                  int left = cx - w / 2;
+                  int right = left + w;
 
-                  double distance = local == null
-                      ? 0 : player.distanceToSqr(local);
+                  int top = cy - 99;
+                  int bottom = cy + 94;
 
-                  if (distance > 1024.0D) {
-                      return;
-                  }
-
-                  detailed = distance < 256.0D;
-
-                  male = FoxNetwork.isMale(
-                      player.getUUID()
+                  graphics.fill(
+                      left - 2,top - 2,
+                      right + 2,bottom + 2,
+                      0xFFCE719F
                   );
 
-                  palette();
-
-                  pose = stack;
-                  light = packedLight;
-                  partial = partialTick;
-
-                  buffer = source.getBuffer(
-                      RenderType.entityCutoutNoCull(TEXTURE)
+                  graphics.fillGradient(
+                      left,top,
+                      right,bottom,
+                      0xF02C1C32,
+                      0xF0181424
                   );
 
-                  physics = FoxPhysics.get(player);
-
-                  hairSwing = Mth.lerp(
-                      partial,
-                      physics.oldHair,
-                      physics.hair
+                  graphics.fill(
+                      left + 8,
+                      top + 36,
+                      right - 8,
+                      top + 37,
+                      0x99D88AAC
                   );
 
-                  bounce = Mth.lerp(
-                      partial,
-                      physics.oldBounce,
-                      physics.bounce
+                  graphics.drawCenteredString(
+                      font,
+                      "§d§l♥ FAMILY LIFE ♥",
+                      cx,
+                      top + 7,
+                      0xFFFFFF
+                  );
+          graphics.drawCenteredString(
+                      font,
+                      "§f" + playerName,
+                      cx,
+                      top + 22,
+                      0xFFFFFF
                   );
 
-                  PlayerModel<AbstractClientPlayer> model =
-                      getParentModel();
-
-                  boolean helmet =
-                      !player.getItemBySlot(
-                          EquipmentSlot.HEAD
-                      ).isEmpty();
-
-                  boolean chest =
-                      !player.getItemBySlot(
-                          EquipmentSlot.CHEST
-                      ).isEmpty();
-
-                  boolean leggings =
-                      !player.getItemBySlot(
-                          EquipmentSlot.LEGS
-                      ).isEmpty();
-
-                  boolean boots =
-                      !player.getItemBySlot(
-                          EquipmentSlot.FEET
-                      ).isEmpty();
-
-                  pose.pushPose();
-                  model.head.translateAndRotate(pose);
-
-                  head(age, helmet);
-                  ears();
-
-                  pose.popPose();
-
-                  pose.pushPose();
-                  model.body.translateAndRotate(pose);
-
-                  body(chest);
-                  tail();
-
-                  pose.popPose();
-
-                  pose.pushPose();
-                  model.leftArm.translateAndRotate(pose);
-                  arm(1, chest);
-                  pose.popPose();
-
-                  pose.pushPose();
-                  model.rightArm.translateAndRotate(pose);
-                  arm(-1, chest);
-                  pose.popPose();
-
-                  pose.pushPose();
-                  model.leftLeg.translateAndRotate(pose);
-                  leg(1, leggings, boots);
-                  pose.popPose();
-
-                  pose.pushPose();
-                  model.rightLeg.translateAndRotate(pose);
-                  leg(-1, leggings, boots);
-                  pose.popPose();
-              }
-
-              // ====================================
-              // HEAD AND FACE
-              // ====================================
-
-              private void head(
-                  float time,
-                  boolean helmet
-              ) {
-
-                  box(
-                      -4.55F, -8.55F, -4.55F,
-                      9.10F, 9.10F, 9.10F,
-                      FACE
-                  );
-
-                  box(
-                      -4.66F, -8.72F, -4.68F,
-                      9.32F, 4.65F, 9.36F,
-                      HAIR
-                  );
-
-                  box(
-                      -4.65F, -7.90F, 3.60F,
-                      9.30F, 8.35F, 1.20F,
-                      HAIR_SHADE
-                  );
-
-                  for (int side : SIDES) {
-
-                      float x = side > 0
-                          ? 3.72F : -4.78F;
-
-                      box(
-                          x, -7.65F, -4.30F,
-                          1.06F, 7.66F, 8.70F,
-                          HAIR
-                      );
-
-                      box(
-                          x, -4.10F, -4.73F,
-                          1.10F,
-                          male ? 3.50F : 4.65F,
-                          2.0F,
-                          HAIR_SHADE
-                      );
-
-                      float eye = side * 1.67F;
-
-                      boolean blink =
-                          time % 109.0F > 106.0F;
-
-                      if (!blink) {
-
-                          box(
-                              eye - 0.76F,
-                              -2.98F,
-                              -4.65F,
-                              1.52F,
-                              male ? 1.60F : 1.82F,
-                              0.12F,
-                              0xFFF6ED
-                          );
-
-                          box(
-                              eye - 0.55F,
-                              -3.00F,
-                              -4.73F,
-                              1.10F,
-                              male ? 1.55F : 1.80F,
-                              0.09F,
-                              EYE
-                          );
-
-                          if (detailed) {
-
-                              box(
-                                  eye - 0.46F,
-                                  male ? -1.92F : -1.75F,
-                                  -4.79F,
-                                  0.92F, 0.42F, 0.08F,
-                                  male ? 0x624334 : 0x815040
-                              );
-
-                              box(
-                                  eye - 0.34F,
-                                  -2.83F,
-                                  -4.84F,
-                                  male ? 0.24F : 0.37F,
-                                  male ? 0.24F : 0.37F,
-                                  0.07F,
-                                  0xFFFDF9
-                              );
-
-                              box(
-                                  eye - 0.76F,
-                                  -3.13F,
-                                  -4.78F,
-                                  1.52F, 0.25F, 0.10F,
-                                  HAIR_DARK
-                              );
-
-                              if (!male) {
-
-                                  box(
-                                      side > 0
-                                          ? eye + 0.63F
-                                          : eye - 0.98F,
-                                      -3.25F,
-                                      -4.77F,
-                                      0.35F, 0.32F, 0.09F,
-                                      0x54342A
-                                  );
-                              }
-                          }
-
-                      } else {
-
-                          box(
-                              eye - 0.65F,
-                              -1.90F,
-                              -4.77F,
-                              1.30F, 0.23F, 0.12F,
-                              EYE
-                          );
-                      }
-
-                      if (!male && detailed) {
-
-                          box(
-                              side > 0
-                                  ? 2.34F : -3.37F,
-                              -1.24F,
-                              -4.66F,
-                              1.03F, 0.32F, 0.13F,
-                              0xECA9A4
-                          );
-
-                          box(
-                              side > 0
-                                  ? 2.55F : -3.25F,
-                              -0.92F,
-                              -4.65F,
-                              0.70F, 0.16F, 0.12F,
-                              0xF0BAB0
-                          );
-                      }
-                  }
-
-                  if (detailed) {
-
-                      box(
-                          -0.32F,
-                          -0.76F,
-                          -4.68F,
-                          0.64F, 0.16F, 0.10F,
-                          male ? 0xA46F59 : 0xA66F63
-                      );
-
-                      if (!male) {
-
-                          box(
-                              -0.46F, -0.89F, -4.68F,
-                              0.17F, 0.16F, 0.10F,
-                              0xA66F63
-                          );
-
-                          box(
-                              0.29F, -0.89F, -4.68F,
-                              0.17F, 0.16F, 0.10F,
-                              0xA66F63
-                          );
-                      }
-                  }
-
-                  // Animated bangs
-
-                  pose.pushPose();
-
-                  move(0, -7.90F, -4.60F);
-
-                  rz(hairSwing * 0.14F);
-                  rx(bounce * 0.13F);
-
-                  box(
-                      -4.30F, 0, -0.26F,
-                      1.65F, male ? 4.65F : 5.65F,
-                      0.85F, HAIR
-                  );
-
-                  box(
-                      -2.75F, 0, -0.35F,
-                      1.70F, 4.20F,
-                      0.85F, HAIR_SHADE
-                  );
-
-                  box(
-                      -1.15F, 0, -0.46F,
-                      2.15F, male ? 4.40F : 5.05F,
-                      0.95F, HAIR
-                  );
-
-                  box(
-                      0.95F, 0, -0.36F,
-                      1.70F, 4.30F,
-                      0.90F, HAIR_LIGHT
-                  );
-
-                  box(
-                      2.65F, 0, -0.30F,
-                      1.65F, male ? 4.80F : 5.55F,
-                      0.90F, HAIR
-                  );
-
-                  pose.popPose();
-
-                  if (!helmet && detailed) {
-
-                      box(
-                          -3.60F, -8.91F, -3.80F,
-                          3.0F, 0.32F, 4.75F,
-                          HAIR_LIGHT
-                      );
-
-                      box(
-                          0.80F, -8.88F, -2.70F,
-                          2.45F, 0.30F, 5.50F,
-                          HAIR_SHADE
-                      );
-
-                      box(
-                          -1.70F, -8.94F, 1.55F,
-                          2.90F, 0.34F, 2.85F,
-                          HAIR
-                      );
-                  }
-
-                  // Female flower clip
-
-                  if (!male && !helmet && detailed) {
-
-                      pose.pushPose();
-
-                      move(3.13F, -5.18F, -5.14F);
-                      rz(12.0F);
-
-                      box(
-                          -0.28F, -0.84F, -0.13F,
-                          0.56F, 1.68F, 0.26F,
-                          0xAFDDEF
-                      );
-
-                      box(
-                          -0.84F, -0.28F, -0.14F,
-                          1.68F, 0.56F, 0.28F,
-                          BLUE
-                      );
-
-                      box(
-                          -0.30F, -0.30F, -0.23F,
-                          0.60F, 0.60F, 0.32F,
-                          0xFFF1BD
-                      );
-
-                      pose.popPose();
-                  }
-
-                  // Longer female rear hair
-
-                  if (!male && detailed) {
-
-                      for (int i = -2; i <= 2; i++) {
-
-                          pose.pushPose();
-
-                          move(
-                              i * 1.67F,
-                              -3.65F,
-                              4.59F
-                          );
-
-                          rz(hairSwing * 0.35F + i * 1.4F);
-                          rx(7.0F + bounce * 0.32F);
-
-                          float length =
-                              7.0F - Math.abs(i) * 0.6F;
-
-                          box(
-                              -0.94F, 0, -0.05F,
-                              1.88F, length, 0.66F,
-                              i % 2 == 0
-                                  ? HAIR : HAIR_SHADE
-                          );
-
-                          box(
-                              -0.64F,
-                              length - 0.15F,
-                              0.02F,
-                              1.28F, 0.76F, 0.52F,
-                              HAIR_SHADE
-                          );
-
-                          pose.popPose();
-                      }
-                  }
-              }
-
-              // ====================================
-              // FLUFFY VOLUMETRIC EARS 3.1
-              // ====================================
-
-              private void ears() {
-
-                  float drop = Mth.clamp(
-                      Mth.lerp(
-                          partial,
-                          physics.oldDrop,
-                          physics.drop
-                      ),
-                      0.0F, 1.0F
-                  );
-
-                  float back = Mth.lerp(
-                      partial,
-                      physics.oldBack,
-                      physics.back
-                  );
-
-                  for (int i = 0; i < 2; i++) {
-
-                      int side = i == 0 ? -1 : 1;
-
-                      float angle = Mth.lerp(
-                          partial,
-                          physics.oldEar[i],
-                          physics.ear[i]
-                      );
-
-                      float flex = Mth.lerp(
-                          partial,
-                          physics.oldFlex[i],
-                          physics.flex[i]
-                      );
-
-                      pose.pushPose();
-
-                      move(
-                          side * (2.28F + drop * 2.03F),
-                          -8.17F + drop * 1.90F,
-                          -1.12F
-                      );
-
-                      rx(-7.0F - back * 0.78F);
-
-                      rz(side * (angle - 90.0F));
-
-                      if (male) {
-                          pose.scale(
-                              1.04F,
-                              1.04F,
-                              1.06F
-                          );
-                      }
-
-                      fluffyEar(side, flex, drop);
-
-                      pose.popPose();
-                  }
-              }
-
-              private void vertex(
-                  float x,
-                  float y,
-                  float z,
-                  int color,
-                  float nx,
-                  float ny,
-                  float nz
-              ) {
-
-                  buffer.vertex(
-                      pose.last().pose(),
-                      x / 16.0F,
-                      y / 16.0F,
-                      z / 16.0F
-                  )
-                  .color(
-                      (color >> 16) & 255,
-                      (color >> 8) & 255,
-                      color & 255,
-                      255
-                  )
-                  .uv(0.5F, 0.5F)
-                  .overlayCoords(
-                      OverlayTexture.NO_OVERLAY
-                  )
-                  .uv2(light)
-                  .normal(
-                      pose.last().normal(),
-                      nx, ny, nz
-                  )
-                  .endVertex();
-              }
-
-              private void earQuad(
-                  int side,
-                  float x1, float x2,
-                  float y1, float y2,
-                  float y3, float y4,
-                  float z1, float z2,
-                  float z3, float z4,
-                  int color,
-                  float nx, float ny, float nz
-              ) {
-
-                  vertex(
-                      side * x1, y1, z1,
-                      color, nx * side, ny, nz
-                  );
-
-                  vertex(
-                      side * x2, y2, z2,
-                      color, nx * side, ny, nz
-                  );
-
-                  vertex(
-                      side * x2, y3, z3,
-                      color, nx * side, ny, nz
-                  );
-
-                  vertex(
-                      side * x1, y4, z4,
-                      color, nx * side, ny, nz
-                  );
-              }
-
-              private void fluffySegment(
-                  int side,
-                  float x1,
-                  float x2,
-                  float center1,
-                  float center2,
-                  float width1,
-                  float width2,
-                  float depth1,
-                  float depth2,
-                  int color,
-                  int inside,
-                  boolean inner
-              ) {
-
-                  float top1 = center1 - width1;
-                  float top2 = center2 - width2;
-
-                  float bottom1 = center1 + width1;
-                  float bottom2 = center2 + width2;
-
-                  float rim1 = width1 * 0.28F;
-                  float rim2 = width2 * 0.28F;
-
-                  float it1 = top1 + rim1;
-                  float it2 = top2 + rim2;
-
-                  float ib1 = bottom1 - rim1;
-                  float ib2 = bottom2 - rim2;
-
-                  float front1 = -depth1;
-                  float front2 = -depth2;
-
-                  float inset1 = depth1 * 0.28F;
-                  float inset2 = depth2 * 0.28F;
-
-                  // Upper fluffy border
-
-                  earQuad(
-                      side,
-                      x1, x2,
-                      top1, top2, it2, it1,
-                      front1, front2,
-                      front2, front1,
-                      color,
-                      0, -0.25F, -0.97F
-                  );
-
-                  // Lower fluffy border
-
-                  earQuad(
-                      side,
-                      x1, x2,
-                      ib1, ib2, bottom2, bottom1,
-                      front1, front2,
-                      front2, front1,
-                      color,
-                      0, 0.25F, -0.97F
-                  );
-
-                  // Recessed inner ear
-
-                  if (inner) {
-
-                      earQuad(
-                          side,
-                          x1, x2,
-                          it1, it2,
-                          center2, center1,
-                          front1, front2,
-                          front2 + inset2,
-                          front1 + inset1,
-                          inside,
-                          0, 0.25F, -0.97F
-                      );
-
-                      earQuad(
-                          side,
-                          x1, x2,
-                          center1, center2,
-                          ib2, ib1,
-                          front1 + inset1,
-                          front2 + inset2,
-                          front2, front1,
-                          male
-                              ? 0xEDE4D9
-                              : 0xFFF1E9,
-                          0, -0.25F, -0.97F
-                      );
-
-                  } else {
-
-                      earQuad(
-                          side,
-                          x1, x2,
-                          it1, it2, ib2, ib1,
-                          front1, front2,
-                          front2, front1,
-                          color,
-                          0, 0, -1
-                      );
-                  }
-
-                  // Upper rounded back
-
-                  earQuad(
-                      side,
-                      x1, x2,
-                      top1, top2,
-                      center2, center1,
-                      depth1 * 0.48F,
-                      depth2 * 0.48F,
-                      depth2 * 1.18F,
-                      depth1 * 1.18F,
-                      color,
-                      0, -0.45F, 0.89F
-                  );
-
-                  // Lower rounded back
-
-                  earQuad(
-                      side,
-                      x1, x2,
-                      center1, center2,
-                      bottom2, bottom1,
-                      depth1 * 1.18F,
-                      depth2 * 1.18F,
-                      depth2 * 0.48F,
-                      depth1 * 0.48F,
-                      color,
-                      0, 0.45F, 0.89F
-                  );
-
-                  // Upper thickness
-
-                  earQuad(
-                      side,
-                      x1, x2,
-                      top1, top2,
-                      top2, top1,
-                      front1, front2,
-                      depth2 * 0.48F,
-                      depth1 * 0.48F,
-                      color,
-                      0, -1, 0
-                  );
-
-                  // Lower thickness
-
-                  earQuad(
-                      side,
-                      x1, x2,
-                      bottom1, bottom2,
-                      bottom2, bottom1,
-                      front1, front2,
-                      depth2 * 0.48F,
-                      depth1 * 0.48F,
-                      color,
-                      0, 1, 0
-                  );
-              }
-
-              private void fluffyEar(
-                  int side,
-                  float flex,
-                  float drop
-              ) {
-
-                  float depthScale =
-                      1.0F - drop * 0.30F;
-
-                  int inner = male
-                      ? 0xE7D8C9
-                      : 0xFFE1DB;
-
-                  int innerLight = male
-                      ? 0xEFE5D8
-                      : 0xFFF0E8;
+                  long elapsed = System.currentTimeMillis() - opened;
 
                   for (int i = 0; i < 6; i++) {
+                      double phase = elapsed / 550.0 + i * 1.3;
+                      int offset = (int)(Math.sin(phase) * 3);
 
-                      int j = i + 1;
+                      int x = i < 3
+                          ? left + 10 + i * 12
+                          : right - 16 - (i - 3) * 12;
 
-                      float center1 = Mth.lerp(
-                          drop,
-                          EAR_CENTER[i],
-                          EAR_DROP_CENTER[i]
-                      ) + flex * EAR_FLEX[i];
-
-                      float center2 = Mth.lerp(
-                          drop,
-                          EAR_CENTER[j],
-                          EAR_DROP_CENTER[j]
-                      ) + flex * EAR_FLEX[j];
-
-                      float width1 = Mth.lerp(
-                          drop,
-                          EAR_WIDTH[i],
-                          EAR_CROUCH_WIDTH[i]
-                      );
-
-                      float width2 = Mth.lerp(
-                          drop,
-                          EAR_WIDTH[j],
-                          EAR_CROUCH_WIDTH[j]
-                      );
-
-                      float depth1 =
-                          EAR_DEPTH[i] * depthScale;
-
-                      float depth2 =
-                          EAR_DEPTH[j] * depthScale;
-
-                      int color = i >= 4
-                          ? HAIR_DARK
-                          : i == 3 ? HAIR_SHADE : HAIR;
-
-                      fluffySegment(
-                          side,
-                          EAR_X[i],
-                          EAR_X[j],
-                          center1,
-                          center2,
-                          width1,
-                          width2,
-                          depth1,
-                          depth2,
-                          color,
-                          i % 2 == 0
-                              ? inner : innerLight,
-                          i < 4
+                      graphics.drawString(
+                          font,
+                          "♥",
+                          x,
+                          top + 14 + offset,
+                          0xFF90BD,
+                          true
                       );
                   }
 
-                  // Close the tiny rounded tip
-
-                  float tipCenter = Mth.lerp(
-                      drop,
-                      EAR_CENTER[6],
-                      EAR_DROP_CENTER[6]
-                  ) + flex;
-
-                  float tipDepth =
-                      EAR_DEPTH[6] * depthScale;
-
-                  float tipWidth = EAR_WIDTH[6];
-
-                  float x = side * EAR_X[6];
-
-                  vertex(
-                      x, tipCenter - tipWidth, -tipDepth,
-                      HAIR_DARK, side, 0, 0
-                  );
-
-                  vertex(
-                      x, tipCenter + tipWidth, -tipDepth,
-                      HAIR_DARK, side, 0, 0
-                  );
-
-                  vertex(
-                      x, tipCenter + tipWidth, tipDepth,
-                      HAIR_DARK, side, 0, 0
-                  );
-
-                  vertex(
-                      x, tipCenter - tipWidth, tipDepth,
-                      HAIR_DARK, side, 0, 0
+                  super.render(
+                      graphics,
+                      mouseX,
+                      mouseY,
+                      partialTick
                   );
               }
 
-              // ====================================
-              // HOODIE AND CLOTHING
-              // ====================================
-
-              private void body(boolean chest) {
-
-                  float extra = chest ? 0.30F : 0.52F;
-
-                  box(
-                      -4.0F - extra,
-                      -0.30F,
-                      -2.0F - extra,
-                      8.0F + extra * 2.0F,
-                      12.65F,
-                      4.0F + extra * 2.0F,
-                      CLOTH
-                  );
-
-                  if (chest) {
-                      return;
-                  }
-
-                  // Hoodie collar
-
-                  box(
-                      -3.85F, -0.58F, -2.78F,
-                      7.70F, 1.65F, 5.55F,
-                      WHITE
-                  );
-
-                  // Lower hem
-
-                  box(
-                      -4.65F, 10.91F, -2.68F,
-                      9.30F, 1.58F, 5.36F,
-                      WHITE
-                  );
-
-                  // Hood
-
-                  box(
-                      -3.70F, 0.55F, 2.44F,
-                      7.40F, 3.85F, 1.35F,
-                      WHITE
-                  );
-
-                  box(
-                      -3.10F, 3.85F, 2.65F,
-                      6.20F, 0.90F, 0.96F,
-                      CLOTH
-                  );
-
-                  // Front stripe
-
-                  box(
-                      -0.43F, 3.10F, -2.63F,
-                      0.86F, 8.85F, 0.17F,
-                      BLUE
-                  );
-
-                  if (!detailed) {
-                      return;
-                  }
-
-                  if (male) {
-
-                      // Male hoodie strings
-
-                      for (int side : SIDES) {
-
-                          box(
-                              side * 1.35F - 0.16F,
-                              1.08F, -2.83F,
-                              0.32F, 4.15F, 0.29F,
-                              0xD8E1E7
-                          );
-
-                          box(
-                              side * 1.35F - 0.21F,
-                              4.95F, -2.87F,
-                              0.42F, 0.62F, 0.35F,
-                              BLUE
-                          );
-                      }
-
-                      box(
-                          -2.75F, 7.05F, -2.75F,
-                          5.50F, 2.95F, 0.36F,
-                          WHITE
-                      );
-
-                      return;
-                  }
-
-                  // Female bow
-
-                  for (int side : SIDES) {
-
-                      pose.pushPose();
-
-                      move(
-                          side * 0.89F,
-                          2.26F, -2.99F
-                      );
-
-                      rz(-side * 12.0F);
-
-                      box(
-                          -0.68F, -0.53F, -0.24F,
-                          1.36F, 1.06F, 0.48F,
-                          BLUE
-                      );
-
-                      box(
-                          -0.51F, -0.31F, -0.30F,
-                          1.02F, 0.62F, 0.17F,
-                          0xB7E0F0
-                      );
-
-                      pose.popPose();
-
-                      pose.pushPose();
-
-                      move(
-                          side * 0.38F,
-                          2.62F, -2.95F
-                      );
-
-                      rz(-side * 19.0F);
-
-                      box(
-                          -0.24F, 0, -0.16F,
-                          0.48F, 1.85F, 0.32F,
-                          BLUE
-                      );
-
-                      pose.popPose();
-                  }
-
-                  box(
-                      -0.39F, 1.88F, -3.37F,
-                      0.78F, 0.78F, 0.58F,
-                      0x86BAD3
-                  );
-
-                  // Front hair strands
-
-                  for (int side : SIDES) {
-
-                      pose.pushPose();
-
-                      move(
-                          side * 2.69F,
-                          0, -2.95F
-                      );
-
-                      rz(-side * 5.0F + hairSwing * 0.32F);
-                      rx(bounce * 0.23F);
-
-                      box(
-                          -0.66F, 0, -0.26F,
-                          1.32F, 3.20F, 0.60F,
-                          HAIR_DARK
-                      );
-
-                      box(
-                          -0.53F, 3.10F, -0.30F,
-                          1.12F, 2.40F, 0.57F,
-                          HAIR_SHADE
-                      );
-
-                      box(
-                          -0.40F, 5.40F, -0.32F,
-                          0.90F, 1.35F, 0.53F,
-                          HAIR
-                      );
-
-                      box(
-                          -0.33F, 6.66F, -0.30F,
-                          0.73F, 0.92F, 0.48F,
-                          HAIR_DARK
-                      );
-
-                      pose.popPose();
-                  }
-              }
-
-              // ====================================
-              // LAYERED SLEEVES
-              // ====================================
-
-              private void arm(
-                  int side,
-                  boolean chest
-              ) {
-
-                  float center = side * (
-                      slim ? 0.5F : 1.0F
-                  );
-
-                  float width = slim ? 3.0F : 4.0F;
-
-                  float extra = chest
-                      ? 0.31F : 0.53F;
-
-                  float total = width + extra * 2.0F;
-
-                  box(
-                      center - total / 2.0F,
-                      -2.30F,
-                      -2.0F - extra,
-                      total, 12.64F,
-                      4.0F + extra * 2.0F,
-                      WHITE
-                  );
-
-                  if (!chest && detailed) {
-
-                      for (int i = 0; i < 4; i++) {
-
-                          float y =
-                              0.25F + i * 2.10F;
-
-                          float size =
-                              total + (i % 2 == 0
-                                  ? 0.36F : 0.22F);
-
-                          box(
-                              center - size / 2.0F,
-                              y, -2.72F,
-                              size, 1.38F, 5.44F,
-                              i % 2 == 0
-                                  ? WHITE : CLOTH
-                          );
-                      }
-                  }
-
-                  // Cuffs
-
-                  box(
-                      center - total / 2.0F - 0.06F,
-                      8.45F, -2.63F,
-                      total + 0.12F,
-                      1.12F, 5.26F,
-                      BLUE
-                  );
-
-                  box(
-                      center - total / 2.0F,
-                      9.58F, -2.56F,
-                      total, 0.78F, 5.12F,
-                      WHITE
-                  );
-              }
-
-              // ====================================
-              // PANTS AND SHOES
-              // ====================================
-
-              private void leg(
-                  int side,
-                  boolean leggings,
-                  boolean boots
-              ) {
-
-                  float extra = leggings
-                      ? 0.28F : 0.40F;
-
-                  box(
-                      -2.0F - extra,
-                      -0.22F,
-                      -2.0F - extra,
-                      4.0F + extra * 2.0F,
-                      12.40F,
-                      4.0F + extra * 2.0F,
-                      PANTS
-                  );
-
-                  if (!leggings && detailed) {
-
-                      box(
-                          side > 0 ? 2.39F : -2.49F,
-                          0.30F, -0.55F,
-                          0.10F, 10.85F, 1.05F,
-                          male ? 0x8E9AA9 : 0xEAE5DF
-                      );
-
-                      box(
-                          side > 0 ? -1.45F : 0.55F,
-                          0.05F, -2.50F,
-                          0.90F, 3.20F, 0.16F,
-                          male ? 0x9FAABA : 0xF5F1EA
-                      );
-
-                      box(
-                          -2.44F, 7.25F, -2.44F,
-                          4.88F, 1.05F, 4.88F,
-                          PANTS_DARK
-                      );
-                  }
-
-                  if (!boots) {
-
-                      box(
-                          -2.47F, 10.05F, -2.65F,
-                          4.94F, 1.58F, 5.10F,
-                          PANTS_DARK
-                      );
-
-                      box(
-                          -2.50F, 11.60F, -2.68F,
-                          5.00F, 0.65F, 5.18F,
-                          0xEAE5DF
-                      );
-                  }
-              }
-
-              // ====================================
-              // DYNAMIC FLUFFY TAIL
-              // ====================================
-
-              private void tail() {
-
-                  pose.pushPose();
-
-                  move(0, 10.35F, 2.20F);
-
-                  int[] colors =
-                      male ? MALE_TAIL : FEMALE_TAIL;
-
-                  float lastYaw = 0;
-                  float lastPitch = 0;
-
-                  for (int i = 0;
-                      i < FoxPhysics.COUNT;
-                      i++) {
-
-                      float yaw = Mth.lerp(
-                          partial,
-                          physics.oldYaw[i],
-                          physics.yaw[i]
-                      );
-
-                      float pitch = Mth.lerp(
-                          partial,
-                          physics.oldPitch[i],
-                          physics.pitch[i]
-                      );
-
-                      ry(yaw - lastYaw);
-                      rx(-(pitch - lastPitch));
-
-                      float size = TAIL_SIZE[i];
-
-                      box(
-                          -size / 2.0F,
-                          -size / 2.0F,
-                          -0.38F,
-                          size, size, 2.72F,
-                          colors[i]
-                      );
-
-                      if (detailed && i >= 2 && i <= 5) {
-
-                          box(
-                              -size * 0.33F,
-                              -size / 2.0F - 0.10F,
-                              0.15F,
-                              size * 0.66F,
-                              0.25F, 1.65F,
-                              male ? 0x805541 : 0xB87558
-                          );
-                      }
-
-                      move(0, 0, 2.0F);
-
-                      lastYaw = yaw;
-                      lastPitch = pitch;
-                  }
-
-                  pose.popPose();
+              @Override
+              public boolean isPauseScreen() {
+                  return false;
               }
           }
           EOF
 
-      - name: Save complete source archive
+      - name: Generate textures and recipes
+        shell: bash
+        run: |
+          python3 <<'PY'
+          import json
+          import struct
+          import zlib
+          from pathlib import Path
+
+          assets = Path("src/main/resources/assets/familylife")
+          recipes = Path("src/main/resources/data/familylife/recipes")
+
+          lang = {
+              "item.familylife.gold_ring": "Золотое кольцо",
+              "item.familylife.diamond_ring": "Бриллиантовое кольцо",
+              "item.familylife.netherite_ring": "Незеритовое кольцо",
+              "item.familylife.bouquet": "Романтический букет",
+              "key.familylife.family": "Информация о семье",
+              "category.familylife": "Family Life — Семья"
+          }
+
+          def save(path, data):
+              path.write_text(
+                  json.dumps(data, ensure_ascii=False, indent=2),
+                  encoding="utf-8"
+              )
+
+          save(assets / "lang/ru_ru.json", lang)
+          save(assets / "lang/en_us.json", lang)
+
+          def png(path, pixels):
+              def chunk(tag, data):
+                  return (
+                      struct.pack(">I",len(data))
+                      + tag
+                      + data
+                      + struct.pack(">I", zlib.crc32(tag+data) & 0xffffffff)
+                  )
+
+              raw = b"".join(
+                  b"\x00" + b"".join(bytes(pixel) for pixel in row)
+                  for row in pixels
+              )
+
+              result = (
+                  b"\x89PNG\r\n\x1a\n"
+                  + chunk(
+                      b"IHDR",
+                      struct.pack(">IIBBBBB",16,16,8,6,0,0,0)
+                  )
+                  + chunk(b"IDAT",zlib.compress(raw))
+                  + chunk(b"IEND",b"")
+              )
+
+              path.write_bytes(result)
+
+          def blank():
+              return [
+                  [(0,0,0,0) for x in range(16)]
+                  for y in range(16)
+              ]
+
+          def pixel(img,x,y,color):
+              if 0 <= x < 16 and 0 <= y < 16:
+                  img[y][x] = (*color,255)
+
+          rings = {
+              "gold_ring": (
+                  (244,190,40),
+                  (255,245,145),
+                  (255,225,100)
+              ),
+              "diamond_ring": (
+                  (245,197,55),
+                  (255,246,155),
+                  (69,234,247)
+              ),
+              "netherite_ring": (
+                  (76,62,85),
+                  (161,142,170),
+                  (225,96,255)
+              )
+          }
+
+          for name, colors in rings.items():
+              img = blank()
+              base, light, gem = colors
+
+              for y in range(16):
+                  for x in range(16):
+                      d = ((x-7.5)/5.2)2 + ((y-9)/4.7)2
+          if 0.48 <= d <= 1.35:
+                          color = light if x+y < 15 else base
+                          pixel(img,x,y,color)
+
+              for y in range(2,6):
+                  for x in range(5,11):
+                      if abs(x-7.5)+abs(y-3.5) < 3.2:
+                          pixel(img,x,y,gem)
+
+              pixel(img,7,3,(255,255,255))
+              pixel(img,8,3,(255,255,255))
+
+              png(assets / f"textures/item/{name}.png",img)
+
+          img = blank()
+
+          for y in range(6,15):
+              pixel(img,7,y,(39,126,51))
+              pixel(img,8,y,(85,177,59))
+
+          for x,y,c in [
+              (4,5,(234,51,88)),
+              (8,3,(255,130,190)),
+              (11,6,(205,49,104)),
+              (7,7,(255,87,125)),
+              (10,4,(255,220,103)),
+              (5,8,(231,111,226))
+          ]:
+              for dx,dy in [(0,0),(-1,0),(1,0),(0,-1),(0,1)]:
+                  pixel(img,x+dx,y+dy,c)
+              pixel(img,x,y,(255,238,120))
+
+          for x in range(5,11):
+              pixel(img,x,11,(240,113,162))
+
+          pixel(img,6,12,(255,184,206))
+          pixel(img,9,12,(255,184,206))
+
+          png(assets / "textures/item/bouquet.png",img)
+
+          for name in [*rings.keys(),"bouquet"]:
+              save(
+                  assets / f"models/item/{name}.json",
+                  {
+                      "parent":"minecraft:item/generated",
+                      "textures":{
+                          "layer0":f"familylife:item/{name}"
+                      }
+                  }
+              )
+
+          save(recipes / "gold_ring.json",{
+              "type":"minecraft:crafting_shaped",
+              "pattern":[" G ","G G"," G "],
+              "key":{
+                  "G":{"item":"minecraft:gold_nugget"}
+              },
+              "result":{"item":"familylife:gold_ring","count":1}
+          })
+
+          save(recipes / "diamond_ring.json",{
+              "type":"minecraft:crafting_shaped",
+              "pattern":[" D ","G G"," G "],
+              "key":{
+                  "G":{"item":"minecraft:gold_nugget"},
+                  "D":{"item":"minecraft:diamond"}
+              },
+              "result":{"item":"familylife:diamond_ring","count":1}
+          })
+
+          save(recipes / "netherite_ring.json",{
+              "type":"minecraft:crafting_shapeless",
+              "ingredients":[
+                  {"item":"familylife:diamond_ring"},
+                  {"item":"minecraft:netherite_scrap"}
+              ],
+              "result":{
+                  "item":"familylife:netherite_ring",
+                  "count":1
+              }
+          })
+
+          save(recipes / "bouquet.json",{
+              "type":"minecraft:crafting_shapeless",
+              "ingredients":[
+                  {"item":"minecraft:poppy"},
+                  {"item":"minecraft:cornflower"},
+                  {"item":"minecraft:dandelion"},
+                  {"item":"minecraft:string"}
+              ],
+              "result":{"item":"familylife:bouquet","count":1}
+          })
+
+          print("All textures and recipes generated!")
+          PY
+
+      - name: Save generated sources
         uses: actions/upload-artifact@v4
         with:
-          name: CuteFoxAvatar-3.1-Source-Code
+          name: FamilyLife-SOURCE
           path: |
             src/
             build.gradle
             settings.gradle
             gradle.properties
-            .github/workflows/build.yml
-          include-hidden-files: true
           retention-days: 30
 
-      - name: Compile Minecraft Forge mod
-        run: gradle clean build --stacktrace
+      - name: Compile Family Life
+        run: |
+          gradle clean build --no-daemon --stacktrace
 
       - name: Verify generated mod
+        shell: bash
         run: |
-          ls -lah build/libs/
+          test -f build/libs/familylife-1.1.0.jar
+          jar tf build/libs/familylife-1.1.0.jar | grep 'FamilyLife.class'
+          jar tf build/libs/familylife-1.1.0.jar | grep 'META-INF/mods.toml'
+          ls -lh build/libs/
 
-          test -f build/libs/CuteFoxAvatar-Forge-1.20.1-3.1.0.jar
-
-          jar tf build/libs/CuteFoxAvatar-Forge-1.20.1-3.1.0.jar \
-            | grep 'FoxLayer.class'
-
-          jar tf build/libs/CuteFoxAvatar-Forge-1.20.1-3.1.0.jar \
-            | grep 'FoxPhysics.class'
-
-          jar tf build/libs/CuteFoxAvatar-Forge-1.20.1-3.1.0.jar \
-            | grep 'FoxNetwork.class'
-
-      - name: Upload finished Minecraft mod
+      - name: Upload Minecraft Mod
         uses: actions/upload-artifact@v4
         with:
-          name: CuteFoxAvatar-3.1-Fluffy-Duo
-          path: build/libs/CuteFoxAvatar-Forge-1.20.1-3.1.0.jar
+          name: FamilyLife-1.1.0-Forge-1.20.1
+          path: build/libs/familylife-1.1.0.jar
           if-no-files-found: error
           retention-days: 30
+          

@@ -9,7 +9,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      MOD_VERSION: '1.0.1'
+      MOD_VERSION: '1.0.2'
 
     steps:
       - name: Checkout repository
@@ -56,7 +56,7 @@ jobs:
               id 'net.minecraftforge.gradle' version '[6.0,6.2)'
           }
 
-          version = '1.0.1'
+          version = '1.0.2'
           group = 'com.tgmusic'
           archivesBaseName = 'TGMusic-1.20.1'
 
@@ -117,9 +117,9 @@ jobs:
 
           [[mods]]
           modId="tgmusic"
-          version="1.0.1"
+          version="1.0.2"
           displayName="Telegram Music Player"
-          description="Слушай любую музыку из Telegram в игре с регулировкой громкости!"
+          description="Музыка из Telegram прямо в игре с вечным сохранением и умным фильтром!"
           authors="FamilyLife Team"
           EOF
 
@@ -169,73 +169,6 @@ jobs:
           }
           EOF
 
-          cat << 'EOF' > src/main/java/com/tgmusic/TGConfig.java
-          package com.tgmusic;
-
-          import com.google.gson.Gson;
-          import com.google.gson.GsonBuilder;
-          import com.google.gson.JsonObject;
-          import com.google.gson.JsonParser;
-          import net.minecraft.client.Minecraft;
-
-          import java.io.File;
-          import java.io.FileReader;
-          import java.io.FileWriter;
-
-          public class TGConfig {
-              private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-              private static File configFile;
-
-              public static String botToken = "";
-              public static String targetUser = "*"; // "*" means any user, or "@username" / "username" / "ID"
-              public static float volume = 0.70f;
-              public static boolean repeatTrack = false;
-
-              public static void load() {
-                  try {
-                      File dir = new File(Minecraft.getInstance().gameDirectory, "config");
-                      if (!dir.exists()) dir.mkdirs();
-                      configFile = new File(dir, "tgmusic.json");
-
-                      if (configFile.exists()) {
-                          try (FileReader reader = new FileReader(configFile)) {
-                              JsonObject obj = JsonParser.parseReader(reader).getAsJsonObject();
-                              if (obj.has("botToken")) botToken = obj.get("botToken").getAsString();
-                              if (obj.has("targetUser")) targetUser = obj.get("targetUser").getAsString();
-                              if (obj.has("volume")) volume = obj.get("volume").getAsFloat();
-                              if (obj.has("repeatTrack")) repeatTrack = obj.get("repeatTrack").getAsBoolean();
-                          }
-                      } else {
-                          save();
-                      }
-                  } catch (Exception e) {
-                      e.printStackTrace();
-                  }
-              }
-
-              public static void save() {
-                  try {
-                      if (configFile == null) {
-                          File dir = new File(Minecraft.getInstance().gameDirectory, "config");
-                          if (!dir.exists()) dir.mkdirs();
-                          configFile = new File(dir, "tgmusic.json");
-                      }
-                      JsonObject obj = new JsonObject();
-                      obj.addProperty("botToken", botToken);
-                      obj.addProperty("targetUser", targetUser);
-                      obj.addProperty("volume", volume);
-                      obj.addProperty("repeatTrack", repeatTrack);
-
-                      try (FileWriter writer = new FileWriter(configFile)) {
-                          GSON.toJson(obj, writer);
-                      }
-                  } catch (Exception e) {
-                      e.printStackTrace();
-                  }
-              }
-          }
-          EOF
-
           cat << 'EOF' > src/main/java/com/tgmusic/TGTrack.java
           package com.tgmusic;
 
@@ -253,7 +186,7 @@ jobs:
                   this.title = (title == null || title.isBlank()) ? "Аудиозапись" : title;
                   this.performer = (performer == null || performer.isBlank()) ? "Неизвестный автор" : performer;
                   this.duration = duration;
-                  this.senderName = (senderName == null || senderName.isBlank()) ? "Аноним" : senderName;
+                  this.senderName = (senderName == null || senderName.isBlank()) ? "Неизвестно" : senderName;
                   this.senderUsername = senderUsername == null ? "" : senderUsername;
                   this.senderId = senderId;
               }
@@ -267,6 +200,120 @@ jobs:
                   int m = duration / 60;
                   int s = duration % 60;
                   return String.format("%02d:%02d", m, s);
+              }
+          }
+          EOF
+
+          cat << 'EOF' > src/main/java/com/tgmusic/TGConfig.java
+          package com.tgmusic;
+
+          import com.google.gson.*;
+          import net.minecraft.client.Minecraft;
+
+          import java.io.File;
+          import java.io.FileReader;
+          import java.io.FileWriter;
+          import java.util.ArrayList;
+          import java.util.List;
+
+          public class TGConfig {
+              private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+              private static File configFile;
+              private static File tracksFile;
+
+              public static String botToken = "";
+              public static String targetUser = "*";
+              public static float volume = 0.70f;
+              public static boolean repeatTrack = false;
+              public static final List<TGTrack> savedTracks = new ArrayList<>();
+
+              public static void load() {
+                  try {
+                      File dir = new File(Minecraft.getInstance().gameDirectory, "config");
+                      if (!dir.exists()) dir.mkdirs();
+                      configFile = new File(dir, "tgmusic.json");
+                      tracksFile = new File(dir, "tgmusic_tracks.json");
+
+                      if (configFile.exists()) {
+                          try (FileReader reader = new FileReader(configFile)) {
+                              JsonObject obj = JsonParser.parseReader(reader).getAsJsonObject();
+                              if (obj.has("botToken")) botToken = obj.get("botToken").getAsString();
+                              if (obj.has("targetUser")) targetUser = obj.get("targetUser").getAsString();
+                              if (obj.has("volume")) volume = obj.get("volume").getAsFloat();
+                              if (obj.has("repeatTrack")) repeatTrack = obj.get("repeatTrack").getAsBoolean();
+                          }
+                      } else {
+                          save();
+                      }
+
+                      if (tracksFile.exists()) {
+                          try (FileReader reader = new FileReader(tracksFile)) {
+                              JsonArray arr = JsonParser.parseReader(reader).getAsJsonArray();
+                              savedTracks.clear();
+                              for (JsonElement el : arr) {
+                                  JsonObject o = el.getAsJsonObject();
+                                  savedTracks.add(new TGTrack(
+                                          o.get("fileId").getAsString(),
+                                          o.get("title").getAsString(),
+                                          o.get("performer").getAsString(),
+                                          o.get("duration").getAsInt(),
+                                          o.has("senderName") ? o.get("senderName").getAsString() : "",
+                                          o.has("senderUsername") ? o.get("senderUsername").getAsString() : "",
+                                          o.has("senderId") ? o.get("senderId").getAsLong() : 0L
+                                  ));
+                              }
+                          }
+                      }
+                  } catch (Exception e) {
+                      e.printStackTrace();
+                  }
+              }
+
+              public static void save() {
+                  try {
+                      File dir = new File(Minecraft.getInstance().gameDirectory, "config");
+                      if (!dir.exists()) dir.mkdirs();
+                      configFile = new File(dir, "tgmusic.json");
+
+                      JsonObject obj = new JsonObject();
+                      obj.addProperty("botToken", botToken);
+                      obj.addProperty("targetUser", targetUser);
+                      obj.addProperty("volume", volume);
+                      obj.addProperty("repeatTrack", repeatTrack);
+
+                      try (FileWriter writer = new FileWriter(configFile)) {
+                          GSON.toJson(obj, writer);
+                      }
+                  } catch (Exception e) {
+                      e.printStackTrace();
+                  }
+              }
+
+              public static synchronized void saveTracks() {
+                  try {
+                      File dir = new File(Minecraft.getInstance().gameDirectory, "config");
+                      if (!dir.exists()) dir.mkdirs();
+                      tracksFile = new File(dir, "tgmusic_tracks.json");
+
+                      JsonArray arr = new JsonArray();
+                      for (TGTrack t : savedTracks) {
+                          JsonObject o = new JsonObject();
+                          o.addProperty("fileId", t.fileId);
+                          o.addProperty("title", t.title);
+                          o.addProperty("performer", t.performer);
+                          o.addProperty("duration", t.duration);
+                          o.addProperty("senderName", t.senderName);
+                          o.addProperty("senderUsername", t.senderUsername);
+                          o.addProperty("senderId", t.senderId);
+                          arr.add(o);
+                      }
+
+                      try (FileWriter writer = new FileWriter(tracksFile)) {
+                          GSON.toJson(arr, writer);
+                      }
+                  } catch (Exception e) {
+                      e.printStackTrace();
+                  }
               }
           }
           EOF
@@ -300,13 +347,13 @@ jobs:
                       .connectTimeout(Duration.ofSeconds(10))
                       .build();
 
-              public static final List<TGTrack> trackList = Collections.synchronizedList(new ArrayList<>());
+              public static final List<TGTrack> activePlaylist = Collections.synchronizedList(new ArrayList<>());
               public static String lastStatus = "Готов к работе";
               public static boolean isRefreshing = false;
 
               public static void refreshTracksAsync(Consumer<String> callback) {
                   if (TGConfig.botToken.isBlank()) {
-                      lastStatus = "Укажите токен бота в настройках!";
+                      lastStatus = "§cВведите токен бота!";
                       if (callback != null) callback.accept(lastStatus);
                       return;
                   }
@@ -320,8 +367,8 @@ jobs:
                           HttpRequest request = HttpRequest.newBuilder().uri(URI.create(url)).GET().build();
                           HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
 
-                          if (response.statusCode() != 200) {
-                              lastStatus = "Ошибка Telegram API: код " + response.statusCode();
+                          if (response.statusCode() == 401 || response.statusCode() == 404) {
+                              lastStatus = "§cНеверный токен бота! Проверьте ввод.";
                               isRefreshing = false;
                               if (callback != null) callback.accept(lastStatus);
                               return;
@@ -329,22 +376,20 @@ jobs:
 
                           JsonObject root = JsonParser.parseString(response.body()).getAsJsonObject();
                           if (!root.get("ok").getAsBoolean()) {
-                              lastStatus = "Ошибка бота: " + root.get("description").getAsString();
+                              lastStatus = "§cОшибка бота: " + root.get("description").getAsString();
                               isRefreshing = false;
                               if (callback != null) callback.accept(lastStatus);
                               return;
                           }
 
-                          JsonArray result = root.getAsJsonArray("result");
-                          List<TGTrack> fetched = new ArrayList<>();
-                          String filterUser = TGConfig.targetUser.trim().toLowerCase();
-                          if (filterUser.startsWith("@")) filterUser = filterUser.substring(1);
+                          JsonArray updates = root.getAsJsonArray("result");
+                          boolean addedNew = false;
 
-                          for (JsonElement item : result) {
-                              JsonObject update = item.getAsJsonObject();
+                          for (JsonElement item : updates) {
+                              JsonObject up = item.getAsJsonObject();
                               JsonObject msg = null;
-                              if (update.has("message")) msg = update.getAsJsonObject("message");
-                              else if (update.has("channel_post")) msg = update.getAsJsonObject("channel_post");
+                              if (up.has("message")) msg = up.getAsJsonObject("message");
+                              else if (up.has("channel_post")) msg = up.getAsJsonObject("channel_post");
                               if (msg == null) continue;
 
                               JsonObject audio = null;
@@ -360,49 +405,88 @@ jobs:
                               }
 
                               if (audio != null && audio.has("file_id")) {
-                                  String senderName = "Канал / Бот";
+                                  String fileId = audio.get("file_id").getAsString();
+
+                                  // Extract sender info from message or forwarded message
+                                  String senderName = "Канал";
                                   String senderUsername = "";
                                   long senderId = 0;
 
-                                  if (msg.has("from")) {
+                                  if (msg.has("forward_from")) {
+                                      JsonObject fwd = msg.getAsJsonObject("forward_from");
+                                      senderId = fwd.has("id") ? fwd.get("id").getAsLong() : 0;
+                                      senderUsername = fwd.has("username") ? fwd.get("username").getAsString() : "";
+                                      senderName = (fwd.has("first_name") ? fwd.get("first_name").getAsString() : "") + " " +
+                                                   (fwd.has("last_name") ? fwd.get("last_name").getAsString() : "");
+                                  } else if (msg.has("forward_sender_name")) {
+                                      senderName = msg.get("forward_sender_name").getAsString();
+                                  } else if (msg.has("from")) {
                                       JsonObject from = msg.getAsJsonObject("from");
                                       senderId = from.has("id") ? from.get("id").getAsLong() : 0;
                                       senderUsername = from.has("username") ? from.get("username").getAsString() : "";
-                                      String fn = from.has("first_name") ? from.get("first_name").getAsString() : "";
-                                      String ln = from.has("last_name") ? from.get("last_name").getAsString() : "";
-                                      senderName = (fn + " " + ln).trim();
+                                      senderName = (from.has("first_name") ? from.get("first_name").getAsString() : "") + " " +
+                                                   (from.has("last_name") ? from.get("last_name").getAsString() : "");
                                   }
 
-                                  if (!filterUser.equals("*") && !filterUser.isEmpty()) {
-                                      boolean match = senderUsername.toLowerCase().contains(filterUser)
-                                              || senderName.toLowerCase().contains(filterUser)
-                                              || String.valueOf(senderId).equals(filterUser);
-                                      if (!match) continue;
-                                  }
-
-                                  String fileId = audio.get("file_id").getAsString();
+                                  senderName = senderName.trim();
                                   String title = audio.has("title") ? audio.get("title").getAsString() : (audio.has("file_name") ? audio.get("file_name").getAsString() : "Аудиозапись");
                                   String performer = audio.has("performer") ? audio.get("performer").getAsString() : senderName;
                                   int duration = audio.has("duration") ? audio.get("duration").getAsInt() : 0;
 
-                                  fetched.add(new TGTrack(fileId, title, performer, duration, senderName, senderUsername, senderId));
+                                  // Avoid duplicates in savedTracks
+                                  boolean exists = false;
+                                  for (TGTrack t : TGConfig.savedTracks) {
+                                      if (t.fileId.equals(fileId)) { exists = true; break; }
+                                  }
+                                  if (!exists) {
+                                      TGConfig.savedTracks.add(0, new TGTrack(fileId, title, performer, duration, senderName, senderUsername, senderId));
+                                      addedNew = true;
+                                  }
                               }
                           }
 
-                          trackList.clear();
-                          for (int i = fetched.size() - 1; i >= 0; i--) {
-                              trackList.add(fetched.get(i));
+                          if (addedNew) {
+                              TGConfig.saveTracks();
                           }
 
-                          lastStatus = "Найдено треков: " + trackList.size();
+                          rebuildFilteredPlaylist();
+
+                          if (TGConfig.savedTracks.isEmpty()) {
+                              lastStatus = "§eБот подключён, но ему ещё не прислали ни одной песни!";
+                          } else if (activePlaylist.isEmpty()) {
+                              lastStatus = "§6Песни есть (" + TGConfig.savedTracks.size() + " шт.), но они от других юзеров!";
+                          } else {
+                              lastStatus = "§aНайдено треков: " + activePlaylist.size();
+                          }
+
                           isRefreshing = false;
                           if (callback != null) callback.accept(lastStatus);
+
                       } catch (Exception ex) {
-                          lastStatus = "Ошибка подключения: " + ex.getMessage();
+                          lastStatus = "§cОшибка: " + ex.getMessage();
                           isRefreshing = false;
                           if (callback != null) callback.accept(lastStatus);
                       }
                   });
+              }
+
+              public static void rebuildFilteredPlaylist() {
+                  activePlaylist.clear();
+                  String filter = TGConfig.targetUser.trim().toLowerCase();
+                  if (filter.startsWith("@")) filter = filter.substring(1);
+
+                  for (TGTrack t : TGConfig.savedTracks) {
+                      if (filter.equals("*") || filter.isEmpty()) {
+                          activePlaylist.add(t);
+                      } else {
+                          boolean match = t.senderUsername.toLowerCase().contains(filter)
+                                  || t.senderName.toLowerCase().contains(filter)
+                                  || String.valueOf(t.senderId).equals(filter);
+                          if (match) {
+                              activePlaylist.add(t);
+                          }
+                      }
+                  }
               }
 
               public static File downloadTrackFile(TGTrack track) throws Exception {
@@ -420,7 +504,7 @@ jobs:
 
                   JsonObject root = JsonParser.parseString(response.body()).getAsJsonObject();
                   if (!root.get("ok").getAsBoolean()) {
-                      throw new RuntimeException("Не удалось получить файл: " + root.get("description").getAsString());
+                      throw new RuntimeException("Telegram: " + root.get("description").getAsString());
                   }
 
                   String filePath = root.getAsJsonObject("result").get("file_path").getAsString();
@@ -473,13 +557,13 @@ jobs:
               private static SourceDataLine activeLine = null;
 
               public static void init() {
-                  // Ready
+                  TGApi.rebuildFilteredPlaylist();
               }
 
               public static synchronized void playTrack(int index) {
-                  if (index < 0 || index >= TGApi.trackList.size()) return;
+                  if (index < 0 || index >= TGApi.activePlaylist.size()) return;
                   currentIndex = index;
-                  TGTrack track = TGApi.trackList.get(index);
+                  TGTrack track = TGApi.activePlaylist.get(index);
                   currentTrack = track;
                   stopCurrent();
 
@@ -497,7 +581,7 @@ jobs:
               }
 
               public static synchronized void togglePause() {
-                  if (currentTrack == null && !TGApi.trackList.isEmpty()) {
+                  if (currentTrack == null && !TGApi.activePlaylist.isEmpty()) {
                       playTrack(0);
                       return;
                   }
@@ -510,15 +594,15 @@ jobs:
               }
 
               public static synchronized void next() {
-                  if (TGApi.trackList.isEmpty()) return;
-                  int nextIdx = (currentIndex + 1) % TGApi.trackList.size();
+                  if (TGApi.activePlaylist.isEmpty()) return;
+                  int nextIdx = (currentIndex + 1) % TGApi.activePlaylist.size();
                   playTrack(nextIdx);
               }
 
               public static synchronized void prev() {
-                  if (TGApi.trackList.isEmpty()) return;
+                  if (TGApi.activePlaylist.isEmpty()) return;
                   int prevIdx = currentIndex - 1;
-                  if (prevIdx < 0) prevIdx = TGApi.trackList.size() - 1;
+                  if (prevIdx < 0) prevIdx = TGApi.activePlaylist.size() - 1;
                   playTrack(prevIdx);
               }
 
@@ -614,7 +698,7 @@ jobs:
 
                       if (!stopRequested && TGConfig.repeatTrack) {
                           playTrack(currentIndex);
-                      } else if (!stopRequested && currentIndex + 1 < TGApi.trackList.size()) {
+                      } else if (!stopRequested && currentIndex + 1 < TGApi.activePlaylist.size()) {
                           next();
                       } else {
                           isPlaying = false;
@@ -662,7 +746,6 @@ jobs:
               public static KeyMapping keyPlayPause;
 
               public static void registerKeys(RegisterKeyMappingsEvent event) {
-                  // GLFW_KEY_PERIOD — это русская клавиша «Ю» (точка на англ раскладке)
                   keyOpenGui = new KeyMapping("key.tgmusic.gui", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_PERIOD, CATEGORY);
                   keyVolUp = new KeyMapping("key.tgmusic.vol_up", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_EQUAL, CATEGORY);
                   keyVolDown = new KeyMapping("key.tgmusic.vol_down", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_MINUS, CATEGORY);
@@ -743,7 +826,6 @@ jobs:
                   this.clearWidgets();
                   int midX = this.width / 2;
 
-                  // Управление воспроизведением
                   this.addRenderableWidget(Button.builder(Component.literal("⏮"), b -> TGPlayer.prev())
                           .bounds(midX - 90, 48, 25, 20).build());
 
@@ -766,14 +848,13 @@ jobs:
                       this.init();
                   }).bounds(midX + 40, 48, 55, 20).build());
 
-                  // Список треков
                   int startIdx = page * TRACKS_PER_PAGE;
                   int y = 78;
 
                   for (int i = 0; i < TRACKS_PER_PAGE; i++) {
                       int trackIndex = startIdx + i;
-                      if (trackIndex < TGApi.trackList.size()) {
-                          TGTrack track = TGApi.trackList.get(trackIndex);
+                      if (trackIndex < TGApi.activePlaylist.size()) {
+                          TGTrack track = TGApi.activePlaylist.get(trackIndex);
                           final int idx = trackIndex;
                           boolean isCurrent = (TGPlayer.currentIndex == idx && TGPlayer.isPlaying);
 
@@ -789,20 +870,18 @@ jobs:
                       y += 24;
                   }
 
-                  // Переключение страниц
                   this.addRenderableWidget(Button.builder(Component.literal("◀ Назад"), b -> {
                       if (page > 0) { page--; this.init(); }
                   }).bounds(midX - 140, 202, 65, 20).build());
 
-                  int totalPages = Math.max(1, (int) Math.ceil((double) TGApi.trackList.size() / TRACKS_PER_PAGE));
+                  int totalPages = Math.max(1, (int) Math.ceil((double) TGApi.activePlaylist.size() / TRACKS_PER_PAGE));
                   this.addRenderableWidget(Button.builder(Component.literal("Стр. " + (page + 1) + "/" + totalPages), b -> {})
                           .bounds(midX - 70, 202, 60, 20).build());
 
                   this.addRenderableWidget(Button.builder(Component.literal("Вперёд ▶"), b -> {
-                      if ((page + 1) * TRACKS_PER_PAGE < TGApi.trackList.size()) { page++; this.init(); }
+                      if ((page + 1) * TRACKS_PER_PAGE < TGApi.activePlaylist.size()) { page++; this.init(); }
                   }).bounds(midX - 5, 202, 65, 20).build());
 
-                  // Нижние кнопки
                   this.addRenderableWidget(Button.builder(Component.literal("🔄 Обновить"), b -> {
                       TGApi.refreshTracksAsync(status -> this.minecraft.execute(this::init));
                   }).bounds(midX + 65, 202, 80, 20).build());
@@ -828,9 +907,8 @@ jobs:
                   int volPercent = Math.round(TGConfig.volume * 100f);
                   g.drawString(this.font, "§fГромкость: §a" + volPercent + "% §7(= / -)", midX - 140, 38, 0xFFFFFF);
 
-                  if (TGApi.trackList.isEmpty()) {
-                      g.drawCenteredString(this.font, "§cТреки не найдены. Отправьте MP3 в Telegram боту!", midX, 120, 0xFF5555);
-                      g.drawCenteredString(this.font, "§7Статус: " + TGApi.lastStatus, midX, 135, 0x888888);
+                  if (TGApi.activePlaylist.isEmpty()) {
+                      g.drawCenteredString(this.font, TGApi.lastStatus, midX, 125, 0xFFFFFF);
                   }
 
                   super.render(g, mouseX, mouseY, partialTicks);
@@ -890,15 +968,15 @@ jobs:
                       if (TGConfig.targetUser.isEmpty()) TGConfig.targetUser = "*";
                       TGConfig.save();
 
-                      statusMessage = "§eПроверка токена и треков...";
+                      statusMessage = "§eПроверка...";
                       TGApi.refreshTracksAsync(status -> {
                           statusMessage = status;
                       });
-                  }).bounds(midX - 140, 140, 280, 20).build());
+                  }).bounds(midX - 140, 138, 280, 20).build());
 
                   this.addRenderableWidget(Button.builder(Component.literal("◀ Назад в плеер"), b -> {
                       this.minecraft.setScreen(parent);
-                  }).bounds(midX - 140, 170, 280, 20).build());
+                  }).bounds(midX - 140, 168, 280, 20).build());
               }
 
               @Override
@@ -911,10 +989,10 @@ jobs:
                   g.drawString(this.font, "§fТокен Telegram-бота (от @BotFather):", midX - 140, 38, 0xDDDDDD);
                   g.drawString(this.font, "§fФильтр пользователя (никнейм / ID или * для всех):", midX - 140, 83, 0xDDDDDD);
 
-                  g.drawString(this.font, "§7Пример ника: @username или просто имя. Звёздочка * — брать от всех.", midX - 140, 120, 0x888888);
+                  g.drawString(this.font, "§7* — брать треки от всех. Или укажите @username девушки.", midX - 140, 120, 0x888888);
 
                   if (!statusMessage.isEmpty()) {
-                      g.drawCenteredString(this.font, statusMessage, midX, 205, 0x55FF55);
+                      g.drawCenteredString(this.font, statusMessage, midX, 205, 0xFFFFFF);
                   }
 
                   super.render(g, mouseX, mouseY, partialTicks);
@@ -935,6 +1013,6 @@ jobs:
       - name: Upload Mod Jar
         uses: actions/upload-artifact@v4
         with:
-          name: TGMusic-1.0.1-Forge-1.20.1
+          name: TGMusic-1.0.2-Forge-1.20.1
           path: build/libs/TGMusic-*.jar
           retention-days: 14

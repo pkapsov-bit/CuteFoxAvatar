@@ -1,4 +1,4 @@
-name: Family Life 2.2 - Optimized Edition
+name: Minecraft New Year Build
 
 on:
   push:
@@ -10,3248 +10,662 @@ on:
 permissions:
   contents: read
 
-env:
-  MOD_VERSION: '2.2.0'
-  HUMAN_VILLAGERS: 'true'
-  PARTICLE_COUNT: '4'
-  CHILD_UPDATE_SECONDS: '10'
-
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Install Java 17
+      - name: Setup Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
-      - name: Install Gradle and enable cache
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
-          gradle-version: '8.8'
+          python-version: '3.12'
 
-      - name: Create project structure
-        shell: bash
+      - name: Install dependencies
         run: |
-          mkdir -p src/main/java/com/familylife
-          mkdir -p src/main/resources/META-INF
-          mkdir -p src/main/resources/assets/familylife/lang
-          mkdir -p src/main/resources/assets/familylife/models/item
-          mkdir -p src/main/resources/assets/familylife/textures/item
-          mkdir -p src/main/resources/assets/familylife/textures/entity
-          mkdir -p src/main/resources/data/familylife/recipes
+          python -m pip install --upgrade pip
+          pip install Pillow
 
-          cat > settings.gradle <<'EOF'
-          pluginManagement {
-              repositories {
-                  gradlePluginPortal()
-                  maven {
-                      url = 'https://maven.minecraftforge.net/'
-                  }
-              }
-          }
-          rootProject.name = 'familylife'
-          EOF
-
-          cat > gradle.properties <<EOF
-          org.gradle.jvmargs=-Xmx4G
-          org.gradle.daemon=false
-          org.gradle.workers.max=2
-          org.gradle.caching=true
-          mod_version=$MOD_VERSION
-          EOF
-
-          cat > build.gradle <<'EOF'
-          plugins {
-              id 'java'
-              id 'net.minecraftforge.gradle' version '[6.0,6.2)'
-          }
-
-          version = mod_version
-          group = 'com.familylife'
-
-          base {
-              archivesName = 'familylife'
-          }
-
-          java {
-              toolchain.languageVersion = JavaLanguageVersion.of(17)
-          }
-
-          minecraft {
-              mappings channel: 'official', version: '1.20.1'
-          }
-
-          repositories {
-              mavenCentral()
-          }
-
-          dependencies {
-              minecraft 'net.minecraftforge:forge:1.20.1-47.2.0'
-          }
-
-          tasks.withType(JavaCompile).configureEach {
-              options.encoding = 'UTF-8'
-          }
-
-          tasks.named('jar', Jar).configure {
-              manifest {
-                  attributes([
-                      'Implementation-Title': 'Family Life',
-                      'Implementation-Version': mod_version,
-                      'Implementation-Vendor': 'FamilyLife'
-                  ])
-              }
-              finalizedBy 'reobfJar'
-          }
-          EOF
-
-          cat > src/main/resources/META-INF/mods.toml <<EOF
-          modLoader="javafml"
-          loaderVersion="[47,)"
-          license="MIT"
-
-          [[mods]]
-          modId="familylife"
-          version="$MOD_VERSION"
-          displayName="Family Life"
-          authors="FamilyLife"
-          description='''
-          Семейная жизнь, любовь, свадьбы,
-          воспитание детей и семейная книга.
-          '''
-
-          [[dependencies.familylife]]
-          modId="forge"
-          mandatory=true
-          versionRange="[47.2.0,48)"
-          ordering="NONE"
-          side="BOTH"
-
-          [[dependencies.familylife]]
-          modId="minecraft"
-          mandatory=true
-          versionRange="[1.20.1]"
-          ordering="NONE"
-          side="BOTH"
-          EOF
-
-          cat > src/main/resources/pack.mcmeta <<'EOF'
-          {
-            "pack": {
-              "pack_format": 15,
-              "description": "Family Life Optimized"
-            }
-          }
-          EOF
-
-          cat > src/main/java/com/familylife/Settings.java <<EOF
-          package com.familylife;
-
-          public final class Settings {
-
-              public static final boolean HUMAN_VILLAGERS =
-                  $HUMAN_VILLAGERS;
-
-              public static final int PARTICLES =
-                  $PARTICLE_COUNT;
-
-              public static final int UPDATE_SECONDS =
-                  $CHILD_UPDATE_SECONDS;
-
-              public static final int FOOD_TIME = 600;
-              public static final int PLAY_TIME = 900;
-              public static final int SLEEP_TIME = 1200;
-
-              public static final int NAP_TIME = 60;
-              public static final int BABY_AGE = 1800;
-              public static final int CHILD_AGE = 72000;
-
-              public static final int LOVE_POINTS = 500;
-              public static final int MARRIAGE_POINTS = 800;
-
-              public static final int RELATION_COOLDOWN = 1200;
-
-              private Settings() {}
-          }
-          EOF
-
-      - name: Generate main mod
-        shell: bash
+      - name: Generate Christmas chest textures
         run: |
-          cat > src/main/java/com/familylife/FamilyLife.java <<'EOF'
-          package com.familylife;
-
-          import net.minecraft.network.chat.Component;
-          import net.minecraft.world.item.*;
-          import net.minecraft.world.level.Level;
-
-          import net.minecraftforge.common.MinecraftForge;
-          import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
-          import net.minecraftforge.fml.common.Mod;
-          import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
-          import net.minecraftforge.registries.*;
-
-          import java.util.List;
-
-          @Mod(FamilyLife.ID)
-          public final class FamilyLife {
-
-              public static final String ID = "familylife";
-
-              public static final DeferredRegister<Item> ITEMS =
-                  DeferredRegister.create(ForgeRegistries.ITEMS,ID);
-
-              public static final RegistryObject<Item> GOLD =
-                  ITEMS.register("gold_ring",
-                      () -> new Item(new Item.Properties().stacksTo(1)));
-
-              public static final RegistryObject<Item> DIAMOND =
-                  ITEMS.register("diamond_ring",
-                      () -> new Item(new Item.Properties().stacksTo(1)));
-
-              public static final RegistryObject<Item> NETHERITE =
-                  ITEMS.register("netherite_ring",
-                      () -> new Item(new Item.Properties()
-                          .stacksTo(1).fireResistant()));
-
-              public static final RegistryObject<Item> BOUQUET =
-                  ITEMS.register("bouquet",
-                      () -> new Item(new Item.Properties().stacksTo(16)));
-
-              public static final RegistryObject<Item> BOY =
-                  ITEMS.register("baby_boy",BabyItem::new);
-
-              public static final RegistryObject<Item> GIRL =
-                  ITEMS.register("baby_girl",BabyItem::new);
-
-              public FamilyLife() {
-
-                  var bus = FMLJavaModLoadingContext.get()
-                      .getModEventBus();
-
-                  ITEMS.register(bus);
-                  bus.addListener(this::creativeTab);
-
-                  MinecraftForge.EVENT_BUS.register(new FamilyEvents());
-              }
-
-              private void creativeTab(
-                  BuildCreativeModeTabContentsEvent event
-              ) {
-                  if (event.getTabKey() ==
-                      CreativeModeTabs.TOOLS_AND_UTILITIES) {
-
-                      event.accept(GOLD.get());
-                      event.accept(DIAMOND.get());
-                      event.accept(NETHERITE.get());
-                      event.accept(BOUQUET.get());
-                  }
-              }
-
-              public static boolean isBaby(ItemStack stack) {
-                  return stack.is(BOY.get()) || stack.is(GIRL.get());
-              }
-
-              public static class BabyItem extends Item {
-
-                  public BabyItem() {
-                      super(new Item.Properties()
-                          .stacksTo(1).fireResistant());
-                  }
-
-                  @Override
-                  public void appendHoverText(
-                      ItemStack stack,
-                      Level level,
-                      List<Component> lines,
-                      TooltipFlag flag
-                  ) {
-                      if (stack.hasTag()) {
-
-                          var tag = stack.getTag();
-
-                          if (tag.contains("BabyName")) {
-                              lines.add(Component.literal(
-                                  "§dИмя: §f" +
-                                  tag.getString("BabyName")
-                              ));
-                          }
-
-                          lines.add(Component.literal(
-                              stack.is(GIRL.get())
-                                  ? "§dДевочка"
-                                  : "§bМальчик"
-                          ));
-
-                          lines.add(Component.literal(
-                              "§7Ctrl + ПКМ — уход"
-                          ));
-
-                          lines.add(Component.literal(
-                              "§7Ctrl + ПКМ по кровати — сон"
-                          ));
-
-                          lines.add(Component.literal(
-                              "§eБерегите малыша!"
-                          ));
-                      }
-
-                      super.appendHoverText(stack,level,lines,flag);
-                  }
-              }
-          }
-          EOF
-
-      - name: Generate optimized database
-        shell: bash
-        run: |
-          cat > src/main/java/com/familylife/FamilyData.java <<'EOF'
-          package com.familylife;
-
-          import net.minecraft.nbt.CompoundTag;
-          import net.minecraft.server.level.ServerLevel;
-          import net.minecraft.world.level.saveddata.SavedData;
-
-          import java.util.*;
-
-          public final class FamilyData extends SavedData {
-
-              private CompoundTag root = new CompoundTag();
-
-              private final Map<UUID,Set<UUID>> children =
-                  new HashMap<>();
-
-              private final Map<UUID,Set<UUID>> activeChildren =
-                  new HashMap<>();
-
-              public static FamilyData get(ServerLevel level) {
-                  return level.getServer().overworld()
-                      .getDataStorage()
-                      .computeIfAbsent(
-                          FamilyData::load,
-                          FamilyData::new,
-                          "familylife_data"
-                      );
-              }
-
-              public static FamilyData load(CompoundTag tag) {
-                  FamilyData data = new FamilyData();
-                  data.root = tag.copy();
-                  data.rebuildIndex();
-                  return data;
-              }
-
-              @Override
-              public CompoundTag save(CompoundTag tag) {
-                  tag.merge(root);
-                  return tag;
-              }
-
-              public static String pair(UUID a,UUID b) {
-                  return a.compareTo(b)<0
-                      ? a+"_"+b
-                      : b+"_"+a;
-              }
-
-              private void rebuildIndex() {
-
-                  children.clear();
-                  activeChildren.clear();
-
-                  CompoundTag group = babies();
-
-                  for (String key : group.getAllKeys()) {
-                      try {
-                          UUID id = UUID.fromString(key);
-                          CompoundTag child = group.getCompound(key);
-                          index(id,child);
-                      } catch (IllegalArgumentException ignored) {
-                      }
-                  }
-              }
-
-              private void index(UUID id,CompoundTag child) {
-
-                  if (!child.hasUUID("parentA")
-                      || !child.hasUUID("parentB")) return;
-
-                  UUID a = child.getUUID("parentA");
-                  UUID b = child.getUUID("parentB");
-
-                  children.computeIfAbsent(
-                      a,k -> new LinkedHashSet<>()).add(id);
-
-                  children.computeIfAbsent(
-                      b,k -> new LinkedHashSet<>()).add(id);
-
-                  if (!child.getBoolean("adult")
-                      && !child.getBoolean("dead")) {
-
-                      activeChildren.computeIfAbsent(
-                          a,k -> new HashSet<>()).add(id);
-
-                      activeChildren.computeIfAbsent(
-                          b,k -> new HashSet<>()).add(id);
-                  }
-              }
-
-              public Set<UUID> childrenOf(UUID parent) {
-                  return children.getOrDefault(
-                      parent,Collections.emptySet());
-              }
-
-              public Set<UUID> activeOf(UUID parent) {
-                  return activeChildren.getOrDefault(
-                      parent,Collections.emptySet());
-              }
-
-              public void finish(UUID id,CompoundTag child) {
-
-                  for (String key : List.of("parentA","parentB")) {
-                      if (!child.hasUUID(key)) continue;
-
-                      Set<UUID> ids =
-                          activeChildren.get(child.getUUID(key));
-
-                      if (ids != null) ids.remove(id);
-                  }
-
-                  setDirty();
-              }
-
-              public int points(UUID a,UUID b) {
-                  return root.getInt("points_"+pair(a,b));
-              }
-
-              public void add(UUID a,UUID b,int amount) {
-                  root.putInt(
-                      "points_"+pair(a,b),
-                      (int)Math.min(
-                          Integer.MAX_VALUE,
-                          Math.max(0L,(long)points(a,b)+amount)
-                      )
-                  );
-
-                  setDirty();
-              }
-
-              public boolean award(
-                  UUID a,UUID b,int amount,long now
-              ) {
-                  String key = "reward_"+pair(a,b);
-
-                  if (root.contains(key)
-                      && now-root.getLong(key)
-                          < Settings.RELATION_COOLDOWN) {
-                      return false;
-                  }
-
-                  root.putLong(key,now);
-                  add(a,b,amount);
-                  return true;
-              }
-
-              public UUID spouse(UUID id) {
-                  String key = "spouse_"+id;
-
-                  return root.hasUUID(key)
-                      ? root.getUUID(key)
-                      : null;
-              }
-
-              public boolean married(UUID a,UUID b) {
-                  return b.equals(spouse(a))
-                      && a.equals(spouse(b));
-              }
-
-              public void remember(UUID id,String name) {
-                  root.putString("name_"+id,name);
-                  setDirty();
-              }
-
-              public String name(UUID id) {
-                  String name = root.getString("name_"+id);
-                  return name.isEmpty() ? "Неизвестно" : name;
-              }
-
-              public boolean lovers(UUID a,UUID b) {
-                  return root.getBoolean("lovers_"+pair(a,b));
-              }
-
-              public void confess(UUID a,UUID b) {
-                  root.putBoolean("lovers_"+pair(a,b),true);
-                  setDirty();
-              }
-
-              public void marry(UUID a,UUID b,long now) {
-                  root.putUUID("spouse_"+a,b);
-                  root.putUUID("spouse_"+b,a);
-                  root.putLong("wedding_"+pair(a,b),now);
-                  setDirty();
-              }
-
-              public void divorce(UUID a) {
-                  UUID b = spouse(a);
-
-                  if (b == null) return;
-
-                  root.remove("spouse_"+a);
-                  root.remove("spouse_"+b);
-                  root.remove("wedding_"+pair(a,b));
-                  root.remove("lovers_"+pair(a,b));
-
-                  setDirty();
-              }
-
-              public long days(UUID a,UUID b,long now) {
-                  return Math.max(
-                      0L,
-                      (now-root.getLong(
-                          "wedding_"+pair(a,b)))/24000L
-                  );
-              }
-
-              public String status(UUID a,UUID b) {
-
-                  if (married(a,b)) return "Супруги";
-                  if (lovers(a,b)) return "Влюблённые";
-
-                  int p = points(a,b);
-
-                  if (p>=300) return "Близкие друзья";
-                  if (p>=150) return "Друзья";
-                  if (p>=50) return "Знакомые";
-
-                  return "Незнакомцы";
-              }
-
-              private CompoundTag babies() {
-
-                  if (!root.contains("babies")) {
-                      root.put("babies",new CompoundTag());
-                  }
-
-                  return root.getCompound("babies");
-              }
-
-              public CompoundTag kid(UUID id) {
-
-                  CompoundTag babies = babies();
-                  String key = id.toString();
-
-                  return babies.contains(key)
-                      ? babies.getCompound(key)
-                      : null;
-              }
-
-              public boolean parent(CompoundTag c,UUID id) {
-
-                  return c != null
-                      && c.hasUUID("parentA")
-                      && c.hasUUID("parentB")
-                      && (id.equals(c.getUUID("parentA"))
-                          || id.equals(c.getUUID("parentB")));
-              }
-
-              public void createBaby(
-                  UUID id,UUID a,UUID b,boolean girl
-              ) {
-                  CompoundTag c = new CompoundTag();
-
-                  c.putUUID("parentA",a);
-                  c.putUUID("parentB",b);
-
-                  c.putBoolean("girl",girl);
-
-                  c.putString("name",
-                      girl ? "Малышка" : "Малыш");
-
-                  c.putInt("food",Settings.FOOD_TIME);
-                  c.putInt("sleep",Settings.SLEEP_TIME);
-                  c.putInt("fun",Settings.PLAY_TIME);
-
-                  c.putInt("age",0);
-
-                  babies().put(id.toString(),c);
-
-                  String key = "children_"+pair(a,b);
-                  root.putInt(key,root.getInt(key)+1);
-
-                  index(id,c);
-                  setDirty();
-              }
-
-              public int count(UUID a,UUID b) {
-                  return root.getInt("children_"+pair(a,b));
-              }
-          }
-          EOF
-
-      - name: Generate family guide book
-        shell: bash
-        run: |
-          cat > src/main/java/com/familylife/FamilyGuide.java <<'EOF'
-          package com.familylife;
-
-          import net.minecraft.ChatFormatting;
-          import net.minecraft.commands.Commands;
-          import net.minecraft.nbt.CompoundTag;
-          import net.minecraft.nbt.ListTag;
-          import net.minecraft.nbt.StringTag;
-          import net.minecraft.network.chat.ClickEvent;
-          import net.minecraft.network.chat.Component;
-          import net.minecraft.network.chat.MutableComponent;
-          import net.minecraft.server.level.ServerPlayer;
-          import net.minecraft.world.entity.player.Player;
-          import net.minecraft.world.item.ItemStack;
-          import net.minecraft.world.item.Items;
-
-          import net.minecraftforge.event.RegisterCommandsEvent;
-          import net.minecraftforge.event.entity.player.PlayerEvent;
-          import net.minecraftforge.eventbus.api.SubscribeEvent;
-          import net.minecraftforge.fml.common.Mod;
-
-          @Mod.EventBusSubscriber(modid=FamilyLife.ID)
-          public final class FamilyGuide {
-
-              private static final String FLAG =
-                  "FamilyGuideReceived22";
-
-              private static final String[][] CONTENT = {
-
-                  {"Управление",
-                  "Ctrl + ПКМ:\nвзаимодействие.\n\nH: моя семья.\n\nT: открыть чат.\n\nEsc: закрыть."},
-
-                  {"Отношения",
-                  "Подойди к игроку.\nCtrl + ПКМ.\n\nВыбери действие.\nПартнёр получит\nзапрос в чат.\n\nОтвет: 30 секунд."},
-
-                  {"Очки любви",
-                  "Обнять: +3\nПоцеловать: +4\nЗа руку: +2\nПогладить: +2\nБукет: +10\nТанец: +5\n\nРаз в 60 секунд."},
-
-                  {"Уровни",
-                  "0: незнакомцы\n50: знакомые\n150: друзья\n300: близкие\nдрузья.\n\n500: признание.\n800: свадьба."},
-
-                  {"Букет",
-                  "1 мак.\n1 одуванчик.\n1 василёк.\n1 нить.\n\nПорядок любой.\nПередай через\nменю отношений."},
-
-                  {"Признание",
-                  "Накопи 500 очков.\nCtrl + ПКМ по\nпартнёру.\n\nВыбери признание\nи дождись\nсогласия."},
-
-                  {"Кольца",
-                  "Золотое кольцо:\n\n     - З -\n     З - З\n     - З -\n\nЗ: золотой\nсамородок.\n- пустая ячейка."},
-
-                  {"Другие кольца",
-                  "Для алмазного\nзамени верхний\nсамородок алмазом.\n\nНезеритовое:\nалмазное кольцо\nи незеритовый\nлом."},
-
-                  {"Свадьба",
-                  "Нужно 800 очков,\nвзаимная любовь\nи одно кольцо.\n\nСделай предложение\nчерез Ctrl + ПКМ."},
-
-                  {"Кровать",
-                  "Ctrl + ПКМ по\nсвободной кровати.\n\nЗдесь можно\nзавести ребёнка\nили уложить\nдетей спать."},
-
-                  {"Рождение",
-                  "Нужен брак.\nОба супруга рядом\nс кроватью.\n\nОсвободи ячейку.\nОтправь запрос.\nДождись согласия."},
-
-                  {"Младенец",
-                  "Розовый свёрток:\nдевочка.\n\nГолубой свёрток:\nмальчик.\n\nОба родителя\nмогут ухаживать."},
-
-                  {"Имя малыша",
-                  "Возьми младенца.\nCtrl + ПКМ в воздух.\n\nВведи имя.\nНажми кнопку\nСохранить имя."},
-
-                  {"Потребности",
-                  "Питание: 10 мин.\nИгры: 15 мин.\nСон: 20 мин.\n\nНапоминания\nкаждые 2 минуты\nпри необходимости."},
-
-                  {"Кормление",
-                  "Возьми младенца.\nCtrl + ПКМ в воздух.\nНажми Покормить.\n\nЕда берётся из\nинвентаря."},
-
-                  {"Продукты",
-                  "Молоко.\nЯблоко.\nХлеб.\nМорковь.\nСладкие ягоды.\nЛомтик арбуза.\nПечёный картофель."},
-
-                  {"Сон",
-                  "Возьми малыша.\nCtrl + ПКМ по\nкровати.\n\nВыбери сон.\n\nОтдых длится\nоколо минуты."},
-
-                  {"Игры",
-                  "Ctrl + ПКМ с\nмладенцем или\nпо ребёнку.\n\nВыбери Поиграть.\n\nИгрушка не нужна."},
-
-                  {"Взросление",
-                  "Возраст 30 минут.\nДай имя.\nПокорми.\nУложи спать.\nПоиграй.\n\nВыполни текущие\nпотребности."},
-
-                  {"Первые шаги",
-                  "Открой меню\nмладенца.\n\nНажми Взросление.\n\nМалыш появится\nрядом с тобой."},
-
-                  {"Ребёнок",
-                  "Ctrl + ПКМ по\nсамому ребёнку.\n\nКорми и играй.\nДля сна используй\nкровать.\n\nРост: около часа."},
-
-                  {"Безопасность",
-                  "Береги свёрток!\n\nЗащищай детей\nот монстров.\n\nПодготовь дом,\nосвещение и двор."},
-
-                  {"Моя семья",
-                  "Нажми H.\n\nПартнёр.\nДни в браке.\nОчки отношений.\nКоличество детей.\nИмена детей."},
-
-                  {"Бонусы",
-                  "Находись рядом\nс супругом.\n\nДо 8 блоков.\n\nВосстановление\nздоровья и рост\nочков отношений."},
-
-                  {"Семейный чат",
-                  "/fam текст\n\nСообщение\nполучит супруг.\n\nУведомления о\nдетях приходят\nобоим родителям."},
-
-                  {"Команды",
-                  "/family\nМоя семья.\n\n/familyguide\nПолучить книгу.\n\n/fam текст\nСемейный чат."},
-
-                  {"Развод",
-                  "/divorce\nНачать развод.\n\n/divorce confirm\nПодтвердить.\n\nДети сохраняются.\nОба родителя могут\nухаживать за ними."},
-
-                  {"Жители",
-                  "Жители могут иметь\nчеловеческую\nвнешность.\n\nТорговля и\nпрофессии\nсохраняются."},
-
-                  {"Семейный уют",
-                  "Дом начинается\nс тех, кто ждёт\nтебя внутри.\n\nБерегите друг\nдруга и свою\nсемью!"}
-              };
-
-              private static MutableComponent link(
-                  String name,int page
-              ) {
-                  return Component.literal(name)
-                      .withStyle(s -> s
-                          .withColor(ChatFormatting.DARK_BLUE)
-                          .withUnderlined(true)
-                          .withClickEvent(new ClickEvent(
-                              ClickEvent.Action.CHANGE_PAGE,
-                              Integer.toString(page)
-                          )));
-              }
-
-              private static MutableComponent heading(String text) {
-                  return Component.literal(text+"\n\n")
-                      .withStyle(
-                          ChatFormatting.DARK_PURPLE,
-                          ChatFormatting.BOLD
-                      );
-              }
-
-              private static void add(ListTag pages,Component page) {
-                  pages.add(StringTag.valueOf(
-                      Component.Serializer.toJson(page)
-                  ));
-              }
-
-              private static ItemStack create() {
-
-                  ItemStack book =
-                      new ItemStack(Items.WRITTEN_BOOK);
-
-                  CompoundTag tag = book.getOrCreateTag();
-
-                  tag.putString("title","Семейная книга");
-                  tag.putString("author","Family Life");
-                  tag.putBoolean("resolved",true);
-                  tag.putBoolean("FamilyLifeGuide",true);
-                  tag.putInt("generation",0);
-
-                  ListTag pages = new ListTag();
-
-                  add(pages,
-                      Component.empty()
-                          .append(heading("♥ FAMILY LIFE ♥"))
-                          .append("Семейная книга\n\n")
-                          .append("Версия 2.2\n\n")
-                          .append("Любовь, семья\n")
-                          .append("и забота о детях.\n\n")
-                          .append(link("Оглавление →",2))
-                  );
-
-                  int perIndex = 8;
-                  int indexCount =
-                      (CONTENT.length+perIndex-1)/perIndex;
-
-                  int firstContent = 2+indexCount;
-
-                  for (int p=0;p<indexCount;p++) {
-
-                      MutableComponent index =
-                          Component.empty().append(
-                              heading("Разделы "+(p+1))
-                          );
-
-                      int start = p*perIndex;
-
-                      for (int i=start;
-                           i<Math.min(start+perIndex,CONTENT.length);
-                           i++) {
-
-                          index.append(
-                              link(CONTENT[i][0],firstContent+i)
-                          ).append("\n");
-                      }
-
-                      if (p+1<indexCount) {
-                          index.append(link("Далее →",p+3));
-                      } else {
-                          index.append(link("В начало",1));
-                      }
-
-                      add(pages,index);
-                  }
-
-                  for (int i=0;i<CONTENT.length;i++) {
-
-                      int indexPage = 2+i/perIndex;
-
-                      add(pages,
-                          Component.empty()
-                              .append(heading(CONTENT[i][0]))
-                              .append(Component.literal(CONTENT[i][1])
-                                  .withStyle(ChatFormatting.BLACK))
-                              .append("\n\n")
-                              .append(link("← Разделы",indexPage))
-                      );
-                  }
-
-                  tag.put("pages",pages);
-
-                  book.setHoverName(
-                      Component.literal("♥ Семейная книга ♥")
-                          .withStyle(
-                              ChatFormatting.LIGHT_PURPLE,
-                              ChatFormatting.BOLD
-                          )
-                  );
-
-                  return book;
-              }
-
-              private static CompoundTag persistent(ServerPlayer p) {
-
-                  CompoundTag root = p.getPersistentData();
-
-                  if (!root.contains(Player.PERSISTED_NBT_TAG)) {
-                      root.put(
-                          Player.PERSISTED_NBT_TAG,
-                          new CompoundTag()
-                      );
-                  }
-
-                  return root.getCompound(
-                      Player.PERSISTED_NBT_TAG
-                  );
-              }
-
-              private static boolean give(ServerPlayer p) {
-
-                  for (ItemStack item : p.getInventory().items) {
-                      if (item.hasTag()
-                          && item.getTag().getBoolean(
-                              "FamilyLifeGuide")) {
-                          p.sendSystemMessage(Component.literal(
-                              "§dКнига уже в инвентаре."
-                          ));
-                          return true;
-                      }
-                  }
-
-                  if (p.getInventory().getFreeSlot()<0) {
-                      p.sendSystemMessage(Component.literal(
-                          "§eОсвободи ячейку и введи /familyguide"
-                      ));
-                      return false;
-                  }
-
-                  if (!p.getInventory().add(create())) return false;
-
-                  p.sendSystemMessage(Component.literal(
-                      "§d♥ Получена Семейная книга! ПКМ — читать."
-                  ));
-
-                  return true;
-              }
-
-              @SubscribeEvent
-              public static void login(PlayerEvent.PlayerLoggedInEvent e) {
-
-                  if (!(e.getEntity() instanceof ServerPlayer p)) {
-                      return;
-                  }
-
-                  CompoundTag data = persistent(p);
-
-                  if (!data.getBoolean(FLAG) && give(p)) {
-                      data.putBoolean(FLAG,true);
-                  }
-              }
-
-              @SubscribeEvent
-              public static void register(RegisterCommandsEvent e) {
-
-                  e.getDispatcher().register(
-                      Commands.literal("familyguide")
-                          .executes(ctx -> {
-
-                              ServerPlayer p =
-                                  ctx.getSource().getPlayerOrException();
-
-                              if (give(p)) {
-                                  persistent(p).putBoolean(FLAG,true);
-                                  return 1;
-                              }
-
-                              return 0;
-                          })
-                  );
-              }
-          }
-          EOF
-
-      - name: Generate relationship engine
-        shell: bash
-        run: |
-          cat > src/main/java/com/familylife/FamilyEvents.java <<'EOF'
-          package com.familylife;
-
-          import com.mojang.brigadier.arguments.StringArgumentType;
-
-          import net.minecraft.ChatFormatting;
-          import net.minecraft.commands.Commands;
-          import net.minecraft.core.BlockPos;
-          import net.minecraft.core.particles.ParticleTypes;
-          import net.minecraft.nbt.CompoundTag;
-          import net.minecraft.network.chat.ClickEvent;
-          import net.minecraft.network.chat.Component;
-          import net.minecraft.server.MinecraftServer;
-          import net.minecraft.server.level.ServerLevel;
-          import net.minecraft.server.level.ServerPlayer;
-          import net.minecraft.sounds.SoundEvents;
-          import net.minecraft.sounds.SoundSource;
-          import net.minecraft.world.entity.EntityType;
-          import net.minecraft.world.entity.npc.Villager;
-          import net.minecraft.world.item.ItemStack;
-          import net.minecraft.world.item.Items;
-          import net.minecraft.world.level.block.BedBlock;
-
-          import net.minecraftforge.event.RegisterCommandsEvent;
-          import net.minecraftforge.event.TickEvent;
-          import net.minecraftforge.event.entity.EntityJoinLevelEvent;
-          import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
-          import net.minecraftforge.event.entity.living.LivingDeathEvent;
-          import net.minecraftforge.event.entity.player.PlayerEvent;
-          import net.minecraftforge.event.server.ServerStoppedEvent;
-          import net.minecraftforge.eventbus.api.SubscribeEvent;
-
-          import java.util.*;
-
-          public final class FamilyEvents {
-
-              private record Request(
-                  UUID source,
-                  UUID token,
-                  String action,
-                  long expires,
-                  BlockPos bed,
-                  String dimension
-              ) {}
-
-              private final Map<UUID,Request> requests =
-                  new HashMap<>();
-
-              private final Map<UUID,Long> cooldown =
-                  new HashMap<>();
-
-              private final Map<UUID,Villager> loadedKids =
-                  new HashMap<>();
-
-              private final Set<UUID> processing =
-                  new HashSet<>();
-
-              private static final Map<String,String> ACTIONS =
-                  Map.ofEntries(
-                      Map.entry("hug","Обнять"),
-                      Map.entry("kiss","Поцеловать"),
-                      Map.entry("hand","Взять за руку"),
-                      Map.entry("pat","Погладить"),
-                      Map.entry("gift","Подарить букет"),
-                      Map.entry("dance","Потанцевать"),
-                      Map.entry("love","Признаться в любви"),
-                      Map.entry("marry","Предложить брак"),
-                      Map.entry("child","Завести ребёнка")
-                  );
-
-              private static final Map<String,Integer> POINTS =
-                  Map.of(
-                      "hug",3,
-                      "kiss",4,
-                      "hand",2,
-                      "pat",2,
-                      "gift",10,
-                      "dance",5
-                  );
-
-              private long time(ServerPlayer p) {
-                  return p.getServer().overworld().getGameTime();
-              }
-
-              private void msg(ServerPlayer p,String text) {
-                  if (p!=null) {
-                      p.sendSystemMessage(
-                          Component.literal("§d♥ §f"+text)
-                      );
-                  }
-              }
-
-              private void parents(
-                  MinecraftServer server,
-                  CompoundTag child,
-                  String text
-              ) {
-                  var list = server.getPlayerList();
-
-                  ServerPlayer a = list.getPlayer(
-                      child.getUUID("parentA"));
-
-                  ServerPlayer b = list.getPlayer(
-                      child.getUUID("parentB"));
-
-                  Component line = Component.literal(
-                      "§d[Семья] §f"+child.getString("name")
-                      +" §7— §f"+text
-                  );
-
-                  if (a!=null) a.sendSystemMessage(line);
-                  if (b!=null) b.sendSystemMessage(line);
-              }
-
-              private boolean near(ServerPlayer a,ServerPlayer b) {
-                  return a!=null && b!=null && a!=b
-                      && a.isAlive() && b.isAlive()
-                      && !a.isSpectator() && !b.isSpectator()
-                      && a.level()==b.level()
-                      && a.distanceToSqr(b)<=25
-                      && a.hasLineOfSight(b);
-              }
-
-              private boolean bed(ServerPlayer p,BlockPos pos) {
-
-                  if (pos==null) return false;
-
-                  ServerLevel level = p.serverLevel();
-
-                  if (!level.dimensionType().bedWorks()) return false;
-
-                  if (pos.distToCenterSqr(
-                      p.getX(),p.getY(),p.getZ())>25) return false;
-
-                  if (!level.hasChunkAt(pos)) return false;
-
-                  var state = level.getBlockState(pos);
-
-                  return state.getBlock() instanceof BedBlock
-                      && !state.getValue(BedBlock.OCCUPIED);
-              }
-
-              private ItemStack ring(ServerPlayer p) {
-
-                  for (ItemStack s : p.getInventory().items) {
-
-                      if (s.is(FamilyLife.GOLD.get())
-                          || s.is(FamilyLife.DIAMOND.get())
-                          || s.is(FamilyLife.NETHERITE.get())) {
-                          return s;
-                      }
-                  }
-
-                  return ItemStack.EMPTY;
-              }
-
-              private ItemStack flowers(ServerPlayer p) {
-
-                  for (ItemStack s : p.getInventory().items) {
-                      if (s.is(FamilyLife.BOUQUET.get())) return s;
-                  }
-
-                  return ItemStack.EMPTY;
-              }
-
-              private void hearts(ServerPlayer p) {
-
-                  if (Settings.PARTICLES<=0) return;
-
-                  p.serverLevel().sendParticles(
-                      ParticleTypes.HEART,
-                      p.getX(),p.getY()+1.8,p.getZ(),
-                      Settings.PARTICLES,
-                      0.25,0.20,0.25,0.01
-                  );
-              }
-
-              private boolean check(
-                  ServerPlayer a,
-                  ServerPlayer b,
-                  String action,
-                  BlockPos pos
-              ) {
-
-                  FamilyData data = FamilyData.get(a.serverLevel());
-
-                  UUID x=a.getUUID();
-                  UUID y=b.getUUID();
-
-                  int points=data.points(x,y);
-
-                  if (action.equals("love")) {
-
-                      if (data.spouse(x)!=null
-                          || data.spouse(y)!=null
-                          || data.lovers(x,y)) {
-
-                          msg(a,"Сейчас признание недоступно.");
-                          return false;
-                      }
-
-                      if (points<Settings.LOVE_POINTS) {
-                          msg(a,"Нужно "+Settings.LOVE_POINTS
-                              +" очков. Сейчас: "+points);
-                          return false;
-                      }
-                  }
-
-                  if (action.equals("marry")) {
-
-                      if (data.spouse(x)!=null
-                          || data.spouse(y)!=null) {
-
-                          msg(a,"Один из вас уже в браке.");
-                          return false;
-                      }
-
-                      if (!data.lovers(x,y)) {
-                          msg(a,"Сначала признайтесь в любви.");
-                          return false;
-                      }
-
-                      if (points<Settings.MARRIAGE_POINTS) {
-                          msg(a,"Нужно "+Settings.MARRIAGE_POINTS
-                              +" очков. Сейчас: "+points);
-                          return false;
-                      }
-
-                      if (ring(a).isEmpty()) {
-                          msg(a,"Необходимо обручальное кольцо.");
-                          return false;
-                      }
-                  }
-
-                  if (action.equals("gift")
-                      && flowers(a).isEmpty()) {
-
-                      msg(a,"Нужен романтический букет.");
-                      return false;
-                  }
-
-                  if (action.equals("child")) {
-
-                      if (!data.married(x,y)) {
-                          msg(a,"Для этого необходимо заключить брак.");
-                          return false;
-                      }
-
-                      if (!bed(a,pos) || !bed(b,pos)) {
-                          msg(a,"Оба супруга должны быть рядом "
-                              +"со свободной кроватью.");
-                          return false;
-                      }
-
-                      if (a.getInventory().getFreeSlot()<0) {
-                          msg(a,"Освободи ячейку в инвентаре.");
-                          return false;
-                      }
-                  }
-
-                  return true;
-              }
-
-              private void request(
-                  ServerPlayer a,
-                  ServerPlayer b,
-                  String action,
-                  BlockPos bed
-              ) {
-
-                  if (!near(a,b)) {
-                      msg(a,"Подойдите друг к другу поближе.");
-                      return;
-                  }
-
-                  FamilyData data = FamilyData.get(a.serverLevel());
-
-                  UUID x=a.getUUID();
-                  UUID y=b.getUUID();
-
-                  if (action.equals("stats")) {
-
-                      msg(a,"§dОтношения с "+b.getName().getString());
-                      msg(a,"Статус: "+data.status(x,y));
-                      msg(a,"Очки: §d"+data.points(x,y));
-                      msg(a,"Признание: "+Settings.LOVE_POINTS);
-                      msg(a,"Свадьба: "+Settings.MARRIAGE_POINTS);
-
-                      return;
-                  }
-
-                  if (!ACTIONS.containsKey(action)) return;
-
-                  long now=time(a);
-
-                  if (cooldown.getOrDefault(x,0L)>now) {
-                      msg(a,"Подожди немного.");
-                      return;
-                  }
-
-                  Request pending=requests.get(y);
-
-                  if (pending!=null && pending.expires()>now) {
-                      msg(a,"У игрока уже есть активный запрос.");
-                      return;
-                  }
-
-                  if (!check(a,b,action,bed)) return;
-
-                  UUID token=UUID.randomUUID();
-
-                  requests.put(y,new Request(
-                      x,token,action,now+600,bed,
-                      a.serverLevel().dimension()
-                          .location().toString()
-                  ));
-
-                  cooldown.put(x,now+60);
-
-                  msg(a,"Запрос отправлен.");
-
-                  msg(b,"§d"+a.getName().getString()
-                      +" §fпредлагает: §d"+ACTIONS.get(action));
-
-                  var yes=Component.literal("[Принять]")
-                      .withStyle(s->s
-                          .withColor(ChatFormatting.GREEN)
-                          .withBold(true)
-                          .withClickEvent(new ClickEvent(
-                              ClickEvent.Action.RUN_COMMAND,
-                              "/fl yes "+token
-                          )));
-
-                  var no=Component.literal("[Отклонить]")
-                      .withStyle(s->s
-                          .withColor(ChatFormatting.RED)
-                          .withBold(true)
-                          .withClickEvent(new ClickEvent(
-                              ClickEvent.Action.RUN_COMMAND,
-                              "/fl no "+token
-                          )));
-
-                  b.sendSystemMessage(
-                      Component.literal("  ")
-                          .append(yes)
-                          .append("     ")
-                          .append(no)
-                  );
-
-                  msg(b,"Время на ответ: 30 секунд.");
-              }
-
-              private void answer(
-                  ServerPlayer b,UUID token,boolean accepted
-              ) {
-
-                  Request r=requests.get(b.getUUID());
-
-                  if (r==null || !r.token().equals(token)
-                      || r.expires()<time(b)) {
-
-                      msg(b,"Запрос устарел.");
-                      return;
-                  }
-
-                  requests.remove(b.getUUID());
-
-                  ServerPlayer a=b.getServer()
-                      .getPlayerList().getPlayer(r.source());
-
-                  if (!accepted) {
-                      msg(a,"Запрос отклонён.");
-                      msg(b,"Запрос отклонён.");
-                      return;
-                  }
-
-                  if (!near(a,b)) {
-                      msg(b,"Игрок слишком далеко.");
-                      return;
-                  }
-
-                  if (!a.serverLevel().dimension().location()
-                      .toString().equals(r.dimension())) return;
-
-                  if (!check(a,b,r.action(),r.bed())) {
-                      msg(b,"Условия действия изменились.");
-                      return;
-                  }
-
-                  FamilyData data=FamilyData.get(a.serverLevel());
-
-                  UUID x=a.getUUID();
-                  UUID y=b.getUUID();
-
-                  String text;
-
-                  switch (r.action()) {
-
-                      case "hug" -> text="Вы обнялись ♥";
-                      case "kiss" -> text="Вы поцеловались ♥";
-                      case "hand" -> text="Вы взялись за руки.";
-                      case "pat" -> text="Нежное поглаживание.";
-                      case "dance" -> text="Вы потанцевали вместе.";
-
-                      case "gift" -> {
-
-                          ItemStack gift=flowers(a).split(1);
-
-                          if (!b.getInventory().add(gift)) {
-                              b.drop(gift,false);
-                          }
-
-                          text="Букет подарен ♥";
-                      }
-
-                      case "love" -> {
-                          data.confess(x,y);
-
-                          text="Теперь вы влюблены ♥";
-                      }
-
-                      case "marry" -> {
-
-                          ring(a).shrink(1);
-
-                          data.remember(x,a.getName().getString());
-                          data.remember(y,b.getName().getString());
-
-                          data.marry(x,y,time(a));
-
-                          a.serverLevel().playSound(
-                              null,a.blockPosition(),
-                              SoundEvents.PLAYER_LEVELUP,
-                              SoundSource.PLAYERS,1.0F,1.0F
-                          );
-
-                          text="Поздравляем! Теперь вы супруги ♥";
-                      }
-
-                      case "child" -> {
-
-                          boolean girl=a.getRandom().nextBoolean();
-
-                          UUID id=UUID.randomUUID();
-
-                          ItemStack baby=new ItemStack(
-                              girl
-                                  ? FamilyLife.GIRL.get()
-                                  : FamilyLife.BOY.get()
-                          );
-
-                          CompoundTag tag=baby.getOrCreateTag();
-
-                          tag.putUUID("BabyID",id);
-
-                          tag.putString("BabyName",
-                              girl?"Малышка":"Малыш");
-
-                          if (!a.getInventory().add(baby)) {
-                              msg(a,"Освободи ячейку.");
-                              return;
-                          }
-
-                          data.createBaby(id,x,y,girl);
-
-                          msg(a,"Возьми малыша и нажми Ctrl + ПКМ.");
-
-                          text=girl
-                              ?"§dУ вас родилась девочка!"
-                              :"§bУ вас родился мальчик!";
-                      }
-
-                      default -> {
-                          return;
-                      }
-                  }
-
-                  msg(a,text);
-                  msg(b,text);
-
-                  int amount=POINTS.getOrDefault(r.action(),0);
-
-                  if (amount>0
-                      && data.award(x,y,amount,time(a))) {
-
-                      msg(a,"§d+"+amount+" очков отношений");
-                      msg(b,"§d+"+amount+" очков отношений");
-                  }
-
-                  hearts(a);
-                  hearts(b);
-              }
-
-              private void familyInfo(ServerPlayer p) {
-
-                  FamilyData data=FamilyData.get(p.serverLevel());
-
-                  UUID id=p.getUUID();
-                  UUID spouse=data.spouse(id);
-
-                  msg(p,"§d§lМОЯ СЕМЬЯ");
-
-                  if (spouse==null) {
-
-                      msg(p,"Ты не состоишь в браке.");
-
-                  } else {
-
-                      msg(p,"Партнёр: §d"+data.name(spouse));
-
-                      msg(p,"Дней в браке: §e"
-                          +data.days(id,spouse,time(p)));
-
-                      msg(p,"Очки: §d"+data.points(id,spouse));
-
-                      msg(p,"Общих детей: §b"
-                          +data.count(id,spouse));
-                  }
-
-                  for (UUID childID:data.childrenOf(id)) {
-
-                      CompoundTag c=data.kid(childID);
-
-                      if (c==null) continue;
-
-                      String state=c.getBoolean("dead")
-                          ?"Погиб"
-                          :c.getBoolean("adult")
-                              ?"Взрослый"
-                              :c.getBoolean("outside")
-                                  ?"Ребёнок":"Младенец";
-
-                      msg(p,"§d"+c.getString("name")
-                          +" §7— §f"+state);
-                  }
-
-                  msg(p,"Книга: §e/familyguide");
-              }
-
-              private CompoundTag heldBaby(
-                  ServerPlayer p,FamilyData data
-              ) {
-
-                  ItemStack stack=p.getMainHandItem();
-
-                  if (!FamilyLife.isBaby(stack)
-                      || !stack.hasTag()
-                      || !stack.getTag().hasUUID("BabyID")) {
-                      return null;
-                  }
-
-                  CompoundTag c=data.kid(
-                      stack.getTag().getUUID("BabyID"));
-
-                  if (!data.parent(c,p.getUUID())) return null;
-
-                  if (c.getBoolean("outside")
-                      || c.getBoolean("dead")) return null;
-
-                  return c;
-              }
-
-              private boolean food(ServerPlayer p) {
-
-                  for (ItemStack item:p.getInventory().items) {
-
-                      boolean milk=item.is(Items.MILK_BUCKET);
-
-                      if (!(milk
-                          || item.is(Items.APPLE)
-                          || item.is(Items.BREAD)
-                          || item.is(Items.CARROT)
-                          || item.is(Items.BAKED_POTATO)
-                          || item.is(Items.SWEET_BERRIES)
-                          || item.is(Items.MELON_SLICE))) {
-                          continue;
-                      }
-
-                      if (!p.getAbilities().instabuild) {
-
-                          item.shrink(1);
-
-                          if (milk) {
-
-                              ItemStack bucket=
-                                  new ItemStack(Items.BUCKET);
-
-                              if (!p.getInventory().add(bucket)) {
-                                  p.drop(bucket,false);
-                              }
-                          }
-                      }
-
-                      return true;
-                  }
-
-                  return false;
-              }
-
-              private String remaining(int seconds) {
-
-                  if (seconds<=0) return "§cСейчас";
-
-                  return "§a"+seconds/60+" мин. "
-                      +seconds%60+" сек.";
-              }
-
-              private void childInfo(
-                  ServerPlayer p,CompoundTag c
-              ) {
-
-                  msg(p,"§d§l"+c.getString("name"));
-
-                  msg(p,"Пол: "+(c.getBoolean("girl")
-                      ?"Девочка":"Мальчик"));
-
-                  msg(p,"Возраст: "+c.getInt("age")/60+" мин.");
-
-                  msg(p,"Питание: "+remaining(c.getInt("food")));
-                  msg(p,"Сон: "+remaining(c.getInt("sleep")));
-                  msg(p,"Игры: "+remaining(c.getInt("fun")));
-
-                  if (!c.getBoolean("outside")) {
-
-                      msg(p,"Кормление: "
-                          +(c.getBoolean("fed")?"§aДа":"§cНет"));
-
-                      msg(p,"Игры: "
-                          +(c.getBoolean("played")?"§aДа":"§cНет"));
-
-                      msg(p,"Отдых: "
-                          +(c.getBoolean("slept")?"§aДа":"§cНет"));
-                  }
-
-                  if (c.getInt("nap")>0) {
-                      msg(p,"Малыш спит.");
-                  }
-              }
-
-              private void care(
-                  ServerPlayer p,String action,String argument
-              ) {
-
-                  FamilyData data=FamilyData.get(p.serverLevel());
-
-                  CompoundTag c=heldBaby(p,data);
-
-                  if (c==null) {
-                      msg(p,"Возьми своего малыша в основную руку.");
-                      return;
-                  }
-
-                  ItemStack stack=p.getMainHandItem();
-
-                  if (action.equals("info")) {
-                      childInfo(p,c);
-                      return;
-                  }
-
-                  if (action.equals("name")) {
-
-                      String name=argument.strip();
-
-                      if (name.isEmpty() || name.length()>180
-                          || name.chars().anyMatch(
-                              n->Character.isISOControl(n)||n==167)) {
-
-                          msg(p,"Введи корректное имя.");
-                          return;
-                      }
-
-                      c.putString("name",name);
-                      c.putBoolean("named",true);
-
-                      stack.getOrCreateTag()
-                          .putString("BabyName",name);
-
-                      stack.setHoverName(
-                          Component.literal(name)
-                              .withStyle(c.getBoolean("girl")
-                                  ?ChatFormatting.LIGHT_PURPLE
-                                  :ChatFormatting.AQUA)
-                      );
-
-                      parents(p.getServer(),c,"Имя сохранено ♥");
-
-                      data.setDirty();
-                      return;
-                  }
-
-                  if (c.getInt("nap")>0) {
-                      msg(p,"Малыш сейчас спит.");
-                      return;
-                  }
-
-                  switch (action) {
-
-                      case "feed" -> {
-
-                          if (!food(p)) {
-                              msg(p,"Нет подходящей еды.");
-                              return;
-                          }
-
-                          c.putInt("food",Settings.FOOD_TIME);
-                          c.putBoolean("fed",true);
-
-                          parents(p.getServer(),c,"Малыша покормили.");
-                          hearts(p);
-                      }
-
-                      case "play" -> {
-
-                          c.putInt("fun",Settings.PLAY_TIME);
-                          c.putBoolean("played",true);
-
-                          parents(p.getServer(),c,
-                              "Малыш поиграл и радуется ♥");
-
-                          hearts(p);
-                      }
-
-                      case "sleep" -> {
-
-                          BlockPos pos=BlockPos.of(
-                              Long.parseLong(argument));
-
-                          if (!bed(p,pos)) {
-                              msg(p,"Нужна свободная кровать.");
-                              return;
-                          }
-
-                          c.putInt("nap",Settings.NAP_TIME);
-
-                          parents(p.getServer(),c,
-                              "Малыш засыпает. Тихого сна ♥");
-                      }
-
-                      case "grow" -> {
-
-                          if (!c.getBoolean("named")) {
-                              msg(p,"Сначала дай малышу имя.");
-                              return;
-                          }
-
-                          if (c.getInt("age")<Settings.BABY_AGE) {
-
-                              msg(p,"До взросления: "
-                                  +remaining(Settings.BABY_AGE
-                                      -c.getInt("age")));
-                              return;
-                          }
-
-                          if (!c.getBoolean("fed")
-                              || !c.getBoolean("slept")
-                              || !c.getBoolean("played")) {
-
-                              msg(p,"Нужно покормить, поиграть "
-                                  +"и уложить спать.");
-                              return;
-                          }
-
-                          if (c.getInt("food")<=0
-                              || c.getInt("fun")<=0
-                              || c.getInt("sleep")<=0) {
-
-                              msg(p,"Выполни текущие потребности.");
-                              return;
-                          }
-
-                          ServerLevel level=p.serverLevel();
-
-                          Villager v=EntityType.VILLAGER.create(level);
-
-                          if (v==null) return;
-
-                          v.moveTo(
-                              p.getX(),p.getY(),p.getZ(),
-                              p.getYRot(),0
-                          );
-
-                          v.setAge(-Settings.CHILD_AGE);
-                          v.setPersistenceRequired();
-
-                          v.setCustomName(
-                              Component.literal(c.getString("name"))
-                          );
-
-                          v.setCustomNameVisible(true);
-
-                          UUID id=stack.getTag().getUUID("BabyID");
-
-                          CompoundTag persistent=v.getPersistentData();
-
-                          persistent.putUUID("FamilyBabyID",id);
-
-                          persistent.putUUID("FamilyParentA",
-                              c.getUUID("parentA"));
-
-                          persistent.putUUID("FamilyParentB",
-                              c.getUUID("parentB"));
-
-                          if (!level.addFreshEntity(v)) {
-                              msg(p,"Не удалось разместить ребёнка.");
-                              return;
-                          }
-
-                          c.putBoolean("outside",true);
-                          c.putUUID("entity",v.getUUID());
-
-                          loadedKids.put(id,v);
-
-                          stack.shrink(1);
-
-                          parents(p.getServer(),c,
-                              "Малыш подрос и теперь ходит!");
-                      }
-
-                      default -> {
-                          return;
-                      }
-                  }
-
-                  data.setDirty();
-              }
-
-              private void childCare(
-                  ServerPlayer p,UUID entityID,String action
-              ) {
-
-                  if (!(p.serverLevel().getEntity(entityID)
-                      instanceof Villager v)) return;
-
-                  if (!v.isAlive()
-                      || p.distanceToSqr(v)>25
-                      || !p.hasLineOfSight(v)) return;
-
-                  CompoundTag tag=v.getPersistentData();
-
-                  if (!tag.hasUUID("FamilyBabyID")) {
-                      msg(p,"Это обычный житель.");
-                      return;
-                  }
-
-                  FamilyData data=FamilyData.get(p.serverLevel());
-
-                  CompoundTag c=data.kid(
-                      tag.getUUID("FamilyBabyID"));
-
-                  if (!data.parent(c,p.getUUID())) {
-                      msg(p,"Это не твой ребёнок.");
-                      return;
-                  }
-
-                  if (!v.isBaby()) {
-                      msg(p,"Ребёнок уже вырос.");
-                      return;
-                  }
-
-                  if (action.equals("info")) {
-                      childInfo(p,c);
-                      return;
-                  }
-
-                  if (c.getInt("nap")>0 || v.isSleeping()) {
-                      msg(p,"Ребёнок спит.");
-                      return;
-                  }
-
-                  switch (action) {
-
-                      case "feed" -> {
-
-                          if (!food(p)) {
-                              msg(p,"Нужна подходящая еда.");
-                              return;
-                          }
-
-                          c.putInt("food",Settings.FOOD_TIME);
-
-                          parents(p.getServer(),c,
-                              "Ребёнка покормили ♥");
-                      }
-
-                      case "play" -> {
-
-                          c.putInt("fun",Settings.PLAY_TIME);
-
-                          v.getNavigation().moveTo(p,1.0);
-
-                          parents(p.getServer(),c,
-                              "Ребёнок поиграл с родителем.");
-                      }
-
-                      default -> {
-                          return;
-                      }
-                  }
-
-                  hearts(p);
-                  data.setDirty();
-              }
-
-              private void childBed(ServerPlayer p,BlockPos pos) {
-
-                  if (!bed(p,pos)) {
-                      msg(p,"Нужна свободная кровать.");
-                      return;
-                  }
-
-                  FamilyData data=FamilyData.get(p.serverLevel());
-
-                  Villager selected=null;
-                  CompoundTag selectedData=null;
-
-                  double nearest=36;
-
-                  for (UUID id:data.activeOf(p.getUUID())) {
-
-                      Villager v=loadedKids.get(id);
-
-                      if (v==null
-                          || v.level()!=p.level()
-                          || !v.isBaby()
-                          || !v.isAlive()
-                          || v.isSleeping()) continue;
-
-                      double distance=pos.distToCenterSqr(
-                          v.getX(),v.getY(),v.getZ());
-
-                      if (distance<nearest) {
-                          nearest=distance;
-                          selected=v;
-                          selectedData=data.kid(id);
-                      }
-                  }
-
-                  if (selected==null || selectedData==null) {
-                      msg(p,"Подведи ребёнка к кровати.");
-                      return;
-                  }
-
-                  selected.getNavigation().stop();
-                  selected.startSleeping(pos);
-
-                  selectedData.putInt("nap",Settings.NAP_TIME);
-
-                  parents(p.getServer(),selectedData,
-                      "Ребёнка уложили спать.");
-
-                  data.setDirty();
-              }
-
-              private void handle(ServerPlayer p,String line) {
-
-                  if (!p.isAlive() || p.isSpectator()) return;
-
-                  String[] args=line.split(" ",3);
-
-                  if (args.length<2) return;
-
-                  try {
-
-                      switch (args[0]) {
-
-                          case "yes","no" -> answer(
-                              p,UUID.fromString(args[1]),
-                              args[0].equals("yes")
-                          );
-
-                          case "bed" -> {
-
-                              UUID spouse=FamilyData
-                                  .get(p.serverLevel())
-                                  .spouse(p.getUUID());
-
-                              if (spouse==null) {
-                                  msg(p,"Сначала заключите брак.");
-                                  return;
-                              }
-
-                              ServerPlayer other=p.getServer()
-                                  .getPlayerList().getPlayer(spouse);
-
-                              request(p,other,"child",
-                                  BlockPos.of(Long.parseLong(args[1])));
-                          }
-
-                          case "sleep" ->
-                              care(p,"sleep",args[1]);
-
-                          case "kidbed" ->
-                              childBed(p,
-                                  BlockPos.of(Long.parseLong(args[1])));
-
-                          case "baby" -> {
-                              if (!args[1].equals("sleep")) {
-                                  care(p,args[1],
-                                      args.length>2?args[2]:"");
-                              }
-                          }
-
-                          case "kid" -> {
-                              if (args.length==3) {
-                                  childCare(p,
-                                      UUID.fromString(args[1]),args[2]);
-                              }
-                          }
-
-                          case "player" -> {
-
-                              if (args.length!=3
-                                  || args[1].equals("child")) return;
-
-                              ServerPlayer target=p.getServer()
-                                  .getPlayerList()
-                                  .getPlayer(UUID.fromString(args[2]));
-
-                              request(p,target,args[1],null);
-                          }
-                      }
-
-                  } catch (IllegalArgumentException ex) {
-                      msg(p,"Некорректные параметры.");
-                  }
-              }
-
-              @SubscribeEvent
-              public void commands(RegisterCommandsEvent event) {
-
-                  var dispatcher=event.getDispatcher();
-
-                  dispatcher.register(
-                      Commands.literal("fl")
-                          .then(Commands.argument(
-                              "action",StringArgumentType.greedyString()
-                          ).executes(ctx->{
-
-                              handle(
-                                  ctx.getSource().getPlayerOrException(),
-                                  StringArgumentType.getString(
-                                      ctx,"action")
-                              );
-
-                              return 1;
-                          }))
-                  );
-
-                  dispatcher.register(
-                      Commands.literal("family")
-                          .executes(ctx->{
-
-                              familyInfo(
-                                  ctx.getSource().getPlayerOrException()
-                              );
-
-                              return 1;
-                          })
-                  );
-
-                  dispatcher.register(
-                      Commands.literal("fam")
-                          .then(Commands.argument(
-                              "message",StringArgumentType.greedyString()
-                          ).executes(ctx->{
-
-                              ServerPlayer p=ctx.getSource()
-                                  .getPlayerOrException();
-
-                              UUID id=FamilyData
-                                  .get(p.serverLevel())
-                                  .spouse(p.getUUID());
-
-                              if (id==null) {
-                                  msg(p,"Ты не состоишь в браке.");
-                                  return 0;
-                              }
-
-                              ServerPlayer other=p.getServer()
-                                  .getPlayerList().getPlayer(id);
-
-                              if (other==null) {
-                                  msg(p,"Партнёр не в сети.");
-                                  return 0;
-                              }
-
-                              Component text=Component.literal(
-                                  "§d[Семья] §f"
-                                  +p.getName().getString()+": "
-                                  +StringArgumentType.getString(
-                                      ctx,"message")
-                              );
-
-                              p.sendSystemMessage(text);
-                              other.sendSystemMessage(text);
-
-                              return 1;
-                          }))
-                  );
-
-                  dispatcher.register(
-                      Commands.literal("divorce")
-                          .executes(ctx->{
-
-                              msg(ctx.getSource().getPlayerOrException(),
-                                  "Подтверждение: /divorce confirm");
-
-                              return 1;
-                          })
-                          .then(Commands.literal("confirm")
-                              .executes(ctx->{
-
-                                  ServerPlayer p=ctx.getSource()
-                                      .getPlayerOrException();
-
-                                  FamilyData data=
-                                      FamilyData.get(p.serverLevel());
-
-                                  UUID id=data.spouse(p.getUUID());
-
-                                  if (id==null) return 0;
-
-                                  ServerPlayer other=p.getServer()
-                                      .getPlayerList().getPlayer(id);
-
-                                  data.divorce(p.getUUID());
-
-                                  msg(p,"Брак расторгнут.");
-                                  msg(other,"Брак расторгнут.");
-
-                                  return 1;
-                              }))
-                  );
-              }
-
-              @SubscribeEvent
-              public void entityJoin(EntityJoinLevelEvent event) {
-
-                  if (event.getLevel().isClientSide()) return;
-
-                  if (!(event.getEntity() instanceof Villager v)) {
-                      return;
-                  }
-
-                  CompoundTag tag=v.getPersistentData();
-
-                  if (tag.hasUUID("FamilyBabyID")) {
-                      loadedKids.put(
-                          tag.getUUID("FamilyBabyID"),v);
-                  }
-              }
-
-              @SubscribeEvent
-              public void entityLeave(EntityLeaveLevelEvent event) {
-
-                  if (event.getLevel().isClientSide()) return;
-
-                  if (!(event.getEntity() instanceof Villager v)) {
-                      return;
-                  }
-
-                  CompoundTag tag=v.getPersistentData();
-
-                  if (tag.hasUUID("FamilyBabyID")) {
-                      loadedKids.remove(
-                          tag.getUUID("FamilyBabyID"),v);
-                  }
-              }
-
-              @SubscribeEvent
-              public void death(LivingDeathEvent event) {
-
-                  if (!(event.getEntity() instanceof Villager v)) {
-                      return;
-                  }
-
-                  if (!(v.level() instanceof ServerLevel level)) {
-                      return;
-                  }
-
-                  CompoundTag tag=v.getPersistentData();
-
-                  if (!tag.hasUUID("FamilyBabyID")) return;
-
-                  UUID id=tag.getUUID("FamilyBabyID");
-
-                  FamilyData data=FamilyData.get(level);
-
-                  CompoundTag c=data.kid(id);
-
-                  if (c==null) return;
-
-                  c.putBoolean("dead",true);
-
-                  loadedKids.remove(id);
-                  data.finish(id,c);
-
-                  parents(level.getServer(),c,
-                      "Погиб. Семья будет помнить тебя.");
-              }
-
-              private void updateChildren(
-                  MinecraftServer server,
-                  FamilyData data
-              ) {
-
-                  processing.clear();
-
-                  for (ServerPlayer p:
-                      server.getPlayerList().getPlayers()) {
-
-                      processing.addAll(
-                          data.activeOf(p.getUUID()));
-                  }
-
-                  if (processing.isEmpty()) return;
-
-                  int step=Settings.UPDATE_SECONDS;
-
-                  boolean changed=false;
-
-                  for (UUID id:processing) {
-
-                      CompoundTag c=data.kid(id);
-
-                      if (c==null
-                          || c.getBoolean("adult")
-                          || c.getBoolean("dead")) continue;
-
-                      Villager v=null;
-
-                      if (c.getBoolean("outside")) {
-
-                          v=loadedKids.get(id);
-
-                          if (v==null || !v.isAlive()
-                              || v.isRemoved()) continue;
-
-                          if (!v.isBaby()) {
-
-                              c.putBoolean("adult",true);
-                              data.finish(id,c);
-
-                              loadedKids.remove(id);
-
-                              parents(server,c,
-                                  "Ребёнок стал взрослым!");
-
-                              continue;
-                          }
-                      }
-
-                      changed=true;
-
-                      c.putInt("age",c.getInt("age")+step);
-
-                      int nap=c.getInt("nap");
-
-                      if (nap>0) {
-
-                          nap=Math.max(0,nap-step);
-                          c.putInt("nap",nap);
-
-                          if (nap==0) {
-
-                              c.putInt("sleep",Settings.SLEEP_TIME);
-                              c.putBoolean("slept",true);
-
-                              if (v!=null && v.isSleeping()) {
-                                  v.stopSleeping();
-                              }
-
-                              parents(server,c,
-                                  "Ребёнок выспался ♥");
-                          }
-
-                          continue;
-                      }
-
-                      if (v!=null && v.isSleeping()) {
-
-                          c.putInt("sleep",Settings.SLEEP_TIME);
-                          c.putBoolean("slept",true);
-
-                      } else {
-
-                          c.putInt("sleep",
-                              Math.max(0,c.getInt("sleep")-step));
-                      }
-
-                      c.putInt("food",
-                          Math.max(0,c.getInt("food")-step));
-
-                      c.putInt("fun",
-                          Math.max(0,c.getInt("fun")-step));
-
-                      int reminder=c.getInt("reminder")-step;
-
-                      if (reminder<=0) {
-
-                          boolean hungry=c.getInt("food")==0;
-                          boolean tired=c.getInt("sleep")==0;
-                          boolean bored=c.getInt("fun")==0;
-
-                          if (hungry || tired || bored) {
-
-                              StringJoiner needs=
-                                  new StringJoiner(", ");
-
-                              if (hungry) needs.add("хочет кушать");
-                              if (tired) needs.add("хочет спать");
-                              if (bored) needs.add("хочет поиграть");
-
-                              parents(server,c,needs+"!");
-
-                              reminder=120;
-
-                          } else {
-                              reminder=step;
-                          }
-                      }
-
-                      c.putInt("reminder",reminder);
-
-                      if (!c.getBoolean("outside")
-                          && c.getInt("age")>=Settings.BABY_AGE
-                          && c.getBoolean("fed")
-                          && c.getBoolean("slept")
-                          && c.getBoolean("played")
-                          && c.getBoolean("named")
-                          && !c.getBoolean("readyMessage")) {
-
-                          parents(server,c,
-                              "Малыш достиг возраста взросления!");
-
-                          c.putBoolean("readyMessage",true);
-                      }
-                  }
-
-                  if (changed) data.setDirty();
-              }
-
-              @SubscribeEvent
-              public void tick(TickEvent.ServerTickEvent event) {
-
-                  if (event.phase!=TickEvent.Phase.END) return;
-
-                  MinecraftServer server=event.getServer();
-
-                  long now=server.overworld().getGameTime();
-
-                  boolean update=now%
-                      (20L*Settings.UPDATE_SECONDS)==0;
-
-                  boolean bonus=now%200==0;
-
-                  if (!update && !bonus) return;
-
-                  if (server.getPlayerList().getPlayerCount()==0) {
-                      return;
-                  }
-
-                  FamilyData data=FamilyData.get(server.overworld());
-
-                  if (update) {
-
-                      if (!requests.isEmpty()) {
-                          requests.entrySet().removeIf(
-                              e->e.getValue().expires()<now);
-                      }
-
-                      if (!cooldown.isEmpty()) {
-                          cooldown.entrySet().removeIf(
-                              e->e.getValue()<now);
-                      }
-
-                      updateChildren(server,data);
-                  }
-
-                  if (!bonus) return;
-
-                  for (ServerPlayer p:
-                      server.getPlayerList().getPlayers()) {
-
-                      UUID id=data.spouse(p.getUUID());
-
-                      if (id==null) continue;
-
-                      if (p.getUUID().compareTo(id)>=0) continue;
-
-                      ServerPlayer other=server.getPlayerList()
-                          .getPlayer(id);
-
-                      if (other==null
-                          || !p.isAlive()
-                          || !other.isAlive()
-                          || p.isSpectator()
-                          || other.isSpectator()
-                          || p.level()!=other.level()
-                          || p.distanceToSqr(other)>64) continue;
-
-                      if (p.getHealth()<p.getMaxHealth()) {
-                          p.heal(0.5F);
-                      }
-
-                      if (other.getHealth()<other.getMaxHealth()) {
-                          other.heal(0.5F);
-                      }
-
-                      if (now%6000==0) {
-                          data.add(p.getUUID(),id,1);
-                      }
-                  }
-              }
-
-              @SubscribeEvent
-              public void logout(PlayerEvent.PlayerLoggedOutEvent e) {
-
-                  UUID id=e.getEntity().getUUID();
-
-                  requests.remove(id);
-                  cooldown.remove(id);
-
-                  requests.entrySet().removeIf(
-                      entry->entry.getValue().source().equals(id));
-              }
-
-              @SubscribeEvent
-              public void stop(ServerStoppedEvent event) {
-                  requests.clear();
-                  cooldown.clear();
-                  loadedKids.clear();
-                  processing.clear();
-              }
-          }
-          EOF
-
-      - name: Generate optimized client interface
-        shell: bash
-        run: |
-          cat > src/main/java/com/familylife/FamilyClient.java <<'EOF'
-          package com.familylife;
-
-          import com.mojang.blaze3d.platform.InputConstants;
-
-          import net.minecraft.client.KeyMapping;
-          import net.minecraft.client.Minecraft;
-          import net.minecraft.client.gui.GuiGraphics;
-          import net.minecraft.client.gui.components.Button;
-          import net.minecraft.client.gui.components.EditBox;
-          import net.minecraft.client.gui.screens.Screen;
-          import net.minecraft.network.chat.Component;
-          import net.minecraft.world.entity.npc.Villager;
-          import net.minecraft.world.entity.player.Player;
-          import net.minecraft.world.level.block.BedBlock;
-          import net.minecraft.world.phys.BlockHitResult;
-          import net.minecraft.world.phys.EntityHitResult;
-          import net.minecraft.world.phys.HitResult;
-
-          import net.minecraftforge.api.distmarker.Dist;
-          import net.minecraftforge.client.event.InputEvent;
-          import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
-          import net.minecraftforge.client.settings.KeyConflictContext;
-          import net.minecraftforge.event.TickEvent;
-          import net.minecraftforge.eventbus.api.SubscribeEvent;
-          import net.minecraftforge.fml.common.Mod;
-
-          import org.lwjgl.glfw.GLFW;
-
-          @Mod.EventBusSubscriber(
-              modid=FamilyLife.ID,
-              value=Dist.CLIENT
-          )
-          public final class FamilyClient {
-
-              public static final KeyMapping FAMILY=
-                  new KeyMapping(
-                      "key.familylife.family",
-                      KeyConflictContext.IN_GAME,
-                      InputConstants.Type.KEYSYM,
-                      GLFW.GLFW_KEY_H,
-                      "category.familylife"
-                  );
-
-              @Mod.EventBusSubscriber(
-                  modid=FamilyLife.ID,
-                  value=Dist.CLIENT,
-                  bus=Mod.EventBusSubscriber.Bus.MOD
-              )
-              public static final class Keys {
-
-                  @SubscribeEvent
-                  public static void register(
-                      RegisterKeyMappingsEvent e
-                  ) {
-                      e.register(FAMILY);
-                  }
-              }
-
-              @SubscribeEvent
-              public static void input(
-                  InputEvent.InteractionKeyMappingTriggered event
-              ) {
-
-                  if (!event.isUseItem()) return;
-
-                  Minecraft mc=Minecraft.getInstance();
-
-                  if (mc.player==null || mc.level==null) return;
-
-                  if (mc.screen instanceof Menu) {
-                      event.setSwingHand(false);
-                      event.setCanceled(true);
-                      return;
-                  }
-
-                  if (mc.screen!=null) return;
-
-                  long window=mc.getWindow().getWindow();
-
-                  if (!InputConstants.isKeyDown(
-                          window,GLFW.GLFW_KEY_LEFT_CONTROL)
-                      && !InputConstants.isKeyDown(
-                          window,GLFW.GLFW_KEY_RIGHT_CONTROL)) {
-                      return;
-                  }
-
-                  Menu menu=null;
-
-                  if (mc.hitResult instanceof BlockHitResult hit
-                      && hit.getType()==HitResult.Type.BLOCK
-                      && mc.level.getBlockState(hit.getBlockPos())
-                          .getBlock() instanceof BedBlock) {
-
-                      menu=new Menu(
-                          "Кровать",
-                          "bed",
-                          Long.toString(hit.getBlockPos().asLong())
-                      );
-                  }
-
-                  if (menu==null && FamilyLife.isBaby(
-                      mc.player.getMainHandItem())) {
-
-                      menu=new Menu(
-                          "Забота о малыше","baby","");
-                  }
-
-                  if (menu==null
-                      && mc.hitResult instanceof EntityHitResult hit) {
-
-                      if (hit.getEntity() instanceof Player p
-                          && p!=mc.player) {
-
-                          menu=new Menu(
-                              p.getName().getString(),
-                              "player",
-                              p.getUUID().toString()
-                          );
-
-                      } else if (
-                          hit.getEntity() instanceof Villager v
-                          && v.isBaby()) {
-
-                          menu=new Menu(
-                              v.getName().getString(),
-                              "kid",
-                              v.getUUID().toString()
-                          );
-                      }
-                  }
-
-                  if (menu!=null) {
-
-                      event.setSwingHand(false);
-                      event.setCanceled(true);
-
-                      mc.setScreen(menu);
-                  }
-              }
-
-              @SubscribeEvent
-              public static void tick(TickEvent.ClientTickEvent event) {
-
-                  if (event.phase!=TickEvent.Phase.END) return;
-
-                  while (FAMILY.consumeClick()) {
-
-                      Minecraft mc=Minecraft.getInstance();
-
-                      if (mc.player!=null && mc.screen==null) {
-                          mc.player.connection.sendCommand("family");
-                      }
-                  }
-              }
-
-              private static final class Menu extends Screen {
-
-                  private static final String[][] ACTIONS={
-                      {"hug","Обнять"},
-                      {"kiss","Поцеловать"},
-                      {"hand","Взять за руку"},
-                      {"pat","Погладить"},
-                      {"gift","Подарить букет"},
-                      {"dance","Потанцевать"},
-                      {"love","Признаться в любви"},
-                      {"marry","Предложить брак"},
-                      {"stats","Наши отношения"}
-                  };
-
-                  private final String mode;
-                  private final String target;
-
-                  private EditBox nameBox;
-
-                  private String shownTitle;
-
-                  private Menu(
-                      String name,String mode,String target
-                  ) {
-                      super(Component.literal(name));
-
-                      this.mode=mode;
-                      this.target=target;
-                  }
-
-                  private void send(String action) {
-
-                      if (minecraft!=null
-                          && minecraft.player!=null) {
-
-                          minecraft.player.connection.sendCommand(
-                              "fl "+action
-                          );
-                      }
-
-                      onClose();
-                  }
-
-                  private void button(
-                      String text,int x,int y,
-                      int w,Runnable run
-                  ) {
-                      addRenderableWidget(
-                          Button.builder(
-                              Component.literal(text),
-                              b->run.run()
-                          ).bounds(x,y,w,20).build()
-                      );
-                  }
-
-                  @Override
-                  protected void init() {
-
-                      int cx=width/2;
-                      int cy=height/2;
-
-                      int w=Math.min(142,(width-30)/2);
-
-                      shownTitle=font.plainSubstrByWidth(
-                          title.getString(),
-                          Math.min(280,width-30));
-
-                      if (mode.equals("player")) {
-
-                          for (int i=0;i<ACTIONS.length;i++) {
-
-                              String action=ACTIONS[i][0];
-                              String label=ACTIONS[i][1];
-
-                              int x=i%2==0?cx-w-3:cx+3;
-                              int y=cy-53+(i/2)*23;
-
-                              if (i==8) x=cx-w/2;
-
-                              button(label,x,y,w,
-                                  ()->send(
-                                      "player "+action+" "+target));
-                          }
-                      }
-
-                      if (mode.equals("bed")) {
-
-                          button("Завести ребёнка",
-                              cx-110,cy-42,220,
-                              ()->send("bed "+target));
-
-                          button("Уложить младенца спать",
-                              cx-110,cy-15,220,
-                              ()->send("sleep "+target));
-
-                          button("Уложить ребёнка спать",
-                              cx-110,cy+12,220,
-                              ()->send("kidbed "+target));
-                      }
-
-                      if (mode.equals("baby")) {
-
-                          button("Покормить",
-                              cx-w-3,cy-48,w,
-                              ()->send("baby feed"));
-
-                          button("Поиграть",
-                              cx+3,cy-48,w,
-                              ()->send("baby play"));
-
-                          button("Потребности",
-                              cx-w-3,cy-24,w,
-                              ()->send("baby info"));
-
-                          button("Взросление",
-                              cx+3,cy-24,w,
-                              ()->send("baby grow"));
-
-                          nameBox=new EditBox(
-                              font,cx-115,cy+5,
-                              230,20,
-                              Component.literal("Имя ребёнка")
-                          );
-
-                          nameBox.setMaxLength(180);
-
-                          nameBox.setHint(
-                              Component.literal("Введите имя ребёнка")
-                          );
-
-                          addRenderableWidget(nameBox);
-
-                          button("Сохранить имя",
-                              cx-90,cy+32,180,
-                              ()->{
-
-                                  String name=
-                                      nameBox.getValue().strip();
-
-                                  if (!name.isEmpty()) {
-                                      send("baby name "+name);
-                                  }
-                              });
-                      }
-
-                      if (mode.equals("kid")) {
-
-                          button("Покормить",
-                              cx-95,cy-45,190,
-                              ()->send("kid "+target+" feed"));
-
-                          button("Поиграть",
-                              cx-95,cy-18,190,
-                              ()->send("kid "+target+" play"));
-
-                          button("Потребности",
-                              cx-95,cy+9,190,
-                              ()->send("kid "+target+" info"));
-                      }
-
-                      button("Закрыть",
-                          cx-55,cy+68,110,this::onClose);
-                  }
-
-                  @Override
-                  public void tick() {
-                      if (nameBox!=null) nameBox.tick();
-                  }
-
-                  @Override
-                  public void render(
-                      GuiGraphics g,
-                      int mx,int my,float pt
-                  ) {
-
-                      renderBackground(g);
-
-                      int cx=width/2;
-                      int cy=height/2;
-
-                      int half=Math.min(158,width/2-5);
-
-                      g.fill(
-                          cx-half-2,cy-100,
-                          cx+half+2,cy+99,
-                          0xFFCA789F
-                      );
-
-                      g.fillGradient(
-                          cx-half,cy-98,
-                          cx+half,cy+97,
-                          0xFA39253F,
-                          0xFA191528
-                      );
-
-                      g.drawCenteredString(
-                          font,"§d§l♥ FAMILY LIFE ♥",
-                          cx,cy-89,0xFFFFFF);
-
-                      g.drawCenteredString(
-                          font,shownTitle,
-                          cx,cy-73,0xFFFFFF);
-
-                      g.fill(
-                          cx-half+10,cy-61,
-                          cx+half-10,cy-60,
-                          0x99E490B7
-                      );
-
-                      super.render(g,mx,my,pt);
-                  }
-
-                  @Override
-                  public boolean isPauseScreen() {
-                      return false;
-                  }
-              }
-          }
-          EOF
-
-      - name: Generate lightweight human renderer
-        shell: bash
-        run: |
-          cat > src/main/java/com/familylife/HumanRenderer.java <<'EOF'
-          package com.familylife;
-
-          import net.minecraft.client.model.PlayerModel;
-          import net.minecraft.client.model.geom.ModelLayers;
-          import net.minecraft.client.renderer.entity.EntityRendererProvider;
-          import net.minecraft.client.renderer.entity.MobRenderer;
-          import net.minecraft.resources.ResourceLocation;
-          import net.minecraft.world.entity.EntityType;
-          import net.minecraft.world.entity.npc.Villager;
-
-          import net.minecraftforge.api.distmarker.Dist;
-          import net.minecraftforge.client.event.EntityRenderersEvent;
-          import net.minecraftforge.eventbus.api.SubscribeEvent;
-          import net.minecraftforge.fml.common.Mod;
-
-          @Mod.EventBusSubscriber(
-              modid=FamilyLife.ID,
-              value=Dist.CLIENT,
-              bus=Mod.EventBusSubscriber.Bus.MOD
-          )
-          public final class HumanRenderer
-              extends MobRenderer<Villager,PlayerModel<Villager>> {
-
-              private static final ResourceLocation[] SKINS=
-                  new ResourceLocation[24];
-
-              static {
-                  for (int i=0;i<SKINS.length;i++) {
-                      SKINS[i]=new ResourceLocation(
-                          FamilyLife.ID,
-                          "textures/entity/human_"+i+".png"
-                      );
-                  }
-              }
-
-              public HumanRenderer(
-                  EntityRendererProvider.Context context
-              ) {
-                  super(
-                      context,
-                      new PlayerModel<Villager>(
-                          context.bakeLayer(ModelLayers.PLAYER),
-                          false
-                      ),
-                      0.5F
-                  );
-              }
-
-              @Override
-              public ResourceLocation getTextureLocation(
-                  Villager villager
-              ) {
-                  return SKINS[Math.floorMod(
-                      villager.getUUID().hashCode(),
-                      SKINS.length
-                  )];
-              }
-
-              @SubscribeEvent
-              public static void register(
-                  EntityRenderersEvent.RegisterRenderers event
-              ) {
-                  if (Settings.HUMAN_VILLAGERS) {
-                      event.registerEntityRenderer(
-                          EntityType.VILLAGER,
-                          HumanRenderer::new
-                      );
-                  }
-              }
-          }
-          EOF
-
-      - name: Generate textures skins and recipes
-        shell: bash
-        run: |
-          python3 <<'PY'
-          import json
-          import struct
+          mkdir -p christmas/assets/minecraft/textures/entity/chest
+          mkdir -p output
+
+          python <<'PY'
+          from PIL import Image, ImageDraw
+          import os
           import random
-          import zlib
+          import json
 
-          from pathlib import Path
+          ROOT = "christmas"
+          PATH = ROOT + "/assets/minecraft/textures/entity/chest"
 
-          assets = Path("src/main/resources/assets/familylife")
-          recipes = Path("src/main/resources/data/familylife/recipes")
+          os.makedirs(PATH, exist_ok=True)
 
-          def save(path,data):
-              path.write_text(
-                  json.dumps(data,ensure_ascii=False,indent=2),
-                  encoding="utf-8"
+          SCALE = 4
+
+          GOLD = (255, 202, 45)
+          GOLD_LIGHT = (255, 239, 136)
+          GOLD_DARK = (161, 94, 12)
+
+          WHITE = (255, 255, 255)
+          SNOW = (218, 244, 255)
+          ICE = (157, 213, 241)
+
+          THEMES = {
+              "normal": {
+                  "base": (174, 19, 32),
+                  "light": (224, 39, 48),
+                  "dark": (103, 8, 20),
+                  "trim": (17, 105, 49),
+                  "ribbon": (255, 200, 38)
+              },
+              "trapped": {
+                  "base": (125, 13, 24),
+                  "light": (202, 30, 32),
+                  "dark": (71, 5, 12),
+                  "trim": (12, 77, 38),
+                  "ribbon": (255, 119, 31)
+              },
+              "ender": {
+                  "base": (33, 23, 77),
+                  "light": (73, 43, 139),
+                  "dark": (15, 10, 44),
+                  "trim": (13, 102, 103),
+                  "ribbon": (60, 246, 210)
+              }
+          }
+
+          def clamp(n):
+              return max(0, min(255, int(n)))
+
+          def shade(color, value):
+              return tuple(clamp(c + value) for c in color)
+
+          def rect(draw, x, y, w, h, color):
+              if w <= 0 or h <= 0:
+                  return
+              draw.rectangle(
+                  (
+                      int(x * SCALE),
+                      int(y * SCALE),
+                      int((x + w) * SCALE) - 1,
+                      int((y + h) * SCALE) - 1
+                  ),
+                  fill=color
               )
 
-          def blank(size):
-              return [
-                  [(0,0,0,0) for _ in range(size)]
-                  for _ in range(size)
+          def pixel(draw, x, y, color):
+              draw.point((int(x), int(y)), fill=color)
+
+          def snowflake(draw, cx, cy, size=1):
+              pattern = [
+                  "...#...",
+                  ".#.#.#.",
+                  "..###..",
+                  "#######",
+                  "..###..",
+                  ".#.#.#.",
+                  "...#..."
               ]
 
-          def pixel(img,x,y,color):
-              if 0<=x<len(img) and 0<=y<len(img):
-                  img[y][x]=(*color,255)
+              for yy, row in enumerate(pattern):
+                  for xx, char in enumerate(row):
+                      if char == "#":
+                          x = cx + (xx - 3) * size
+                          y = cy + (yy - 3) * size
+                          draw.rectangle(
+                              (x, y, x + size - 1, y + size - 1),
+                              fill=WHITE
+                          )
 
-          def rect(img,x,y,w,h,color):
-              for yy in range(y,y+h):
-                  for xx in range(x,x+w):
-                      pixel(img,xx,yy,color)
+              pixel(draw, cx, cy, ICE)
 
-          def shade(color,amount):
-              return tuple(
-                  max(0,min(255,v+amount)) for v in color
-              )
+          def star(draw, cx, cy, color):
+              pattern = [
+                  "..#..",
+                  "..#..",
+                  "#####",
+                  "..#..",
+                  "..#.."
+              ]
 
-          def png(path,img):
+              for yy, row in enumerate(pattern):
+                  for xx, char in enumerate(row):
+                      if char == "#":
+                          pixel(draw, cx + xx - 2, cy + yy - 2, color)
 
-              size=len(img)
+          def wood(draw, x, y, w, h, theme, rng):
+              rect(draw, x, y, w, h, theme["base"])
 
-              def chunk(tag,data):
-                  return (
-                      struct.pack(">I",len(data))
-                      +tag+data
-                      +struct.pack(
-                          ">I",zlib.crc32(tag+data)&0xffffffff
+              for yy in range(y * SCALE, (y + h) * SCALE):
+                  for xx in range(x * SCALE, (x + w) * SCALE):
+                      noise = rng.randint(-7, 7)
+
+                      if yy % 12 == 0:
+                          noise -= 14
+                      elif yy % 12 == 1:
+                          noise += 9
+
+                      pixel(
+                          draw,
+                          xx,
+                          yy,
+                          shade(theme["base"], noise)
                       )
+
+          def ribbon_vertical(draw, x, y, h, theme):
+              rect(draw, x - 0.25, y, 2.5, h, GOLD_DARK)
+              rect(draw, x, y, 2, h, theme["ribbon"])
+              rect(draw, x + 0.25, y, 0.5, h, GOLD_LIGHT)
+              rect(draw, x + 1.5, y, 0.25, h, GOLD_DARK)
+
+          def ribbon_horizontal(draw, x, y, w, theme):
+              rect(draw, x, y - 0.25, w, 2.5, GOLD_DARK)
+              rect(draw, x, y, w, 2, theme["ribbon"])
+              rect(draw, x, y + 0.25, w, 0.5, GOLD_LIGHT)
+              rect(draw, x, y + 1.5, w, 0.25, GOLD_DARK)
+
+          def snow_edge(draw, x, y, w, rng):
+              rect(draw, x, y, w, 0.75, WHITE)
+
+              for i in range(w * SCALE):
+                  height = rng.choice([1, 1, 2, 2, 3, 4])
+
+                  draw.line(
+                      (
+                          x * SCALE + i,
+                          y * SCALE + 2,
+                          x * SCALE + i,
+                          y * SCALE + 2 + height
+                      ),
+                      fill=SNOW
                   )
 
-              raw=b"".join(
-                  b"\x00"+b"".join(bytes(p) for p in row)
-                  for row in img
-              )
-
-              result=(
-                  b"\x89PNG\r\n\x1a\n"
-                  +chunk(
-                      b"IHDR",
-                      struct.pack(">IIBBBBB",size,size,8,6,0,0,0)
+                  pixel(
+                      draw,
+                      x * SCALE + i,
+                      y * SCALE + 2 + height,
+                      ICE
                   )
-                  +chunk(b"IDAT",zlib.compress(raw,9))
-                  +chunk(b"IEND",b"")
+
+          def garland(draw, x, y, w, theme):
+              colors = [
+                  (255, 56, 45),
+                  (255, 225, 51),
+                  (79, 255, 126),
+                  (76, 181, 255)
+              ]
+
+              rect(draw, x, y, w, 0.75, theme["trim"])
+
+              for i in range(1, w - 1, 2):
+                  color = colors[(i // 2) % len(colors)]
+
+                  rect(draw, x + i, y + 0.5, 0.75, 0.75, color)
+                  rect(draw, x + i, y + 0.5, 0.25, 0.25, WHITE)
+
+          def bow(draw, cx, cy, theme):
+              pattern = [
+                  "GGG.....GGG",
+                  "GLLG...GLLG",
+                  "GLLLG.GLLLG",
+                  ".GLLGGGLLG.",
+                  "..GGGGGGG..",
+                  "...GGLGG...",
+                  "..GG...GG..",
+                  ".GG.....GG."
+              ]
+
+              for yy, row in enumerate(pattern):
+                  for xx, char in enumerate(row):
+                      if char == ".":
+                          continue
+
+                      color = GOLD_LIGHT if char == "L" else theme["ribbon"]
+
+                      rect(
+                          draw,
+                          cx + (xx - 5) * 0.5,
+                          cy + (yy - 4) * 0.5,
+                          0.5,
+                          0.5,
+                          color
+                      )
+
+              rect(draw, cx - 0.5, cy - 0.5, 1.5, 1.5, GOLD_DARK)
+              rect(draw, cx - 0.25, cy - 0.25, 1, 1, GOLD_LIGHT)
+
+          def top_face(draw, x, y, w, h, theme, rng):
+              wood(draw, x, y, w, h, theme, rng)
+
+              rect(draw, x, y, w, 0.75, theme["trim"])
+              rect(draw, x, y + h - 0.75, w, 0.75, theme["trim"])
+              rect(draw, x, y, 0.75, h, theme["trim"])
+              rect(draw, x + w - 0.75, y, 0.75, h, theme["trim"])
+
+              ribbon_vertical(
+                  draw,
+                  x + w / 2 - 1,
+                  y,
+                  h,
+                  theme
               )
 
-              path.write_bytes(result)
-
-          lang={
-              "item.familylife.gold_ring":"Золотое кольцо",
-              "item.familylife.diamond_ring":"Бриллиантовое кольцо",
-              "item.familylife.netherite_ring":"Незеритовое кольцо",
-              "item.familylife.bouquet":"Романтический букет",
-              "item.familylife.baby_boy":"Младенец — мальчик",
-              "item.familylife.baby_girl":"Младенец — девочка",
-              "key.familylife.family":"Информация о семье",
-              "category.familylife":"Family Life — Семья"
-          }
-
-          save(assets/"lang/ru_ru.json",lang)
-          save(assets/"lang/en_us.json",lang)
-
-          items=[
-              "gold_ring",
-              "diamond_ring",
-              "netherite_ring",
-              "bouquet",
-              "baby_boy",
-              "baby_girl"
-          ]
-
-          for item in items:
-              save(assets/f"models/item/{item}.json",{
-                  "parent":"minecraft:item/generated",
-                  "textures":{
-                      "layer0":f"familylife:item/{item}"
-                  }
-              })
-
-          rings={
-              "gold_ring":(
-                  (199,133,24),
-                  (255,226,98),
-                  (255,246,168)
-              ),
-              "diamond_ring":(
-                  (220,157,23),
-                  (255,232,126),
-                  (68,229,249)
-              ),
-              "netherite_ring":(
-                  (64,47,73),
-                  (132,115,151),
-                  (212,102,255)
+              ribbon_horizontal(
+                  draw,
+                  x,
+                  y + h / 2 - 1,
+                  w,
+                  theme
               )
-          }
 
-          for name,(base,light,gem) in rings.items():
-
-              img=blank(16)
-
-              for y in range(16):
-                  for x in range(16):
-
-                      d=((x-7.5)/5)**2+((y-9)/4.7)**2
-
-                      if 0.48<=d<=1.35:
-                          pixel(img,x,y,
-                              light if x+y<16 else base)
-
-              for x in range(5,11):
-                  for y in range(1,6):
-                      if abs(x-7.5)+abs(y-3)<3.4:
-                          pixel(img,x,y,gem)
-
-              pixel(img,7,2,(255,255,255))
-              pixel(img,8,2,(255,255,255))
-
-              png(assets/f"textures/item/{name}.png",img)
-
-          img=blank(16)
-
-          rect(img,7,6,2,9,(47,136,62))
-
-          for x,y,color in [
-              (4,5,(222,45,83)),
-              (8,3,(255,128,177)),
-              (11,6,(205,42,95)),
-              (7,7,(248,82,126)),
-              (10,4,(255,215,98)),
-              (5,8,(201,101,216))
-          ]:
-
-              for dx,dy in [
-                  (0,0),(1,0),(-1,0),(0,1),(0,-1)
+              for px, py in [
+                  (3, 3),
+                  (w - 3, 3),
+                  (3, h - 3),
+                  (w - 3, h - 3)
               ]:
-                  pixel(img,x+dx,y+dy,color)
+                  snowflake(
+                      draw,
+                      int((x + px) * SCALE),
+                      int((y + py) * SCALE),
+                      1
+                  )
 
-              pixel(img,x,y,(255,238,140))
+              bow(draw, x + w / 2, y + h / 2, theme)
 
-          rect(img,5,11,6,1,(247,124,178))
-          rect(img,6,12,1,2,(255,179,206))
-          rect(img,9,12,1,2,(255,179,206))
+          def side_face(draw, x, y, w, h, theme, rng, lid=False):
+              wood(draw, x, y, w, h, theme, rng)
 
-          png(assets/"textures/item/bouquet.png",img)
+              rect(draw, x, y, 0.5, h, theme["dark"])
+              rect(draw, x + w - 0.5, y, 0.5, h, theme["dark"])
+              rect(draw, x, y + h - 0.5, w, 0.5, theme["dark"])
 
-          for girl in (True,False):
-
-              img=blank(32)
-
-              blanket=(
-                  (248,150,192) if girl
-                  else (121,190,245)
+              ribbon_vertical(
+                  draw,
+                  x + w / 2 - 1,
+                  y,
+                  h,
+                  theme
               )
 
-              light=shade(blanket,35)
-              dark=shade(blanket,-43)
+              if lid:
+                  snow_edge(draw, x, y, w, rng)
+                  garland(draw, x, y + h - 1.5, w, theme)
 
-              skin=(248,206,172)
-              hair=(118,77,48)
+              else:
+                  rect(draw, x, y + h - 1, w, 1, theme["trim"])
+                  rect(draw, x, y, w, 0.5, GOLD_DARK)
 
-              for y in range(3,30):
-                  for x in range(4,28):
+                  for px in [3, w - 3]:
+                      snowflake(
+                          draw,
+                          int((x + px) * SCALE),
+                          int((y + h / 2) * SCALE),
+                          1
+                      )
 
-                      d=((x-15.5)/10)**2+((y-16)/13)**2
+                  for px in [1.5, w - 1.5]:
+                      star(
+                          draw,
+                          int((x + px) * SCALE),
+                          int((y + h - 2) * SCALE),
+                          GOLD_LIGHT
+                      )
 
-                      if d<=1:
-                          color=dark
+          def lock_texture(draw, kind):
+              dark = (106, 62, 10)
+              base = (241, 174, 30)
+              light = (255, 237, 139)
 
-                          if d<0.82:
-                              color=blanket if x>11 else light
+              if kind == "ender":
+                  dark = (16, 91, 87)
+                  base = (48, 221, 190)
+                  light = (174, 255, 239)
 
-                          pixel(img,x,y,color)
+              rect(draw, 0, 0, 6, 5, dark)
 
-              for y in range(5,17):
-                  for x in range(8,24):
+              rect(draw, 1, 0, 2, 1, light)
+              rect(draw, 3, 0, 2, 1, base)
 
-                      d=((x-15.5)/7)**2+((y-11)/6)**2
+              rect(draw, 0, 1, 1, 4, base)
+              rect(draw, 1, 1, 2, 4, base)
+              rect(draw, 3, 1, 1, 4, dark)
+              rect(draw, 4, 1, 2, 4, base)
 
-                      if d<=1:
-                          pixel(img,x,y,skin)
+              rect(draw, 1.25, 1.25, 1.5, 0.5, light)
+              rect(draw, 1.25, 1.75, 0.25, 2.5, light)
 
-              rect(img,11,6,10,2,hair)
-              rect(img,10,8,2,2,hair)
-              rect(img,20,8,2,2,hair)
+              rect(draw, 1.75, 2.25, 0.75, 0.75, dark)
+              rect(draw, 2, 2.75, 0.25, 1, dark)
 
-              rect(img,12,11,2,1,(65,44,47))
-              rect(img,18,11,2,1,(65,44,47))
+              if kind == "trapped":
+                  rect(draw, 1.75, 2.25, 0.75, 0.75, (255, 35, 35))
 
-              rect(img,15,14,2,1,(184,107,107))
+          def create_chest(kind, variant=""):
+              theme = THEMES[kind]
 
-              rect(img,10,13,2,1,(245,147,150))
-              rect(img,20,13,2,1,(245,147,150))
+              seed = sum(ord(c) for c in kind + variant)
+              rng = random.Random(seed)
 
-              for i in range(12):
-                  pixel(img,7+i,16+i//2,light)
-                  pixel(img,24-i,16+i//2,dark)
+              image = Image.new(
+                  "RGBA",
+                  (64 * SCALE, 64 * SCALE),
+                  (0, 0, 0, 0)
+              )
 
-              rect(img,14,21,4,3,(255,247,239))
-              rect(img,12,22,2,2,(255,236,231))
-              rect(img,18,22,2,2,(255,236,231))
+              draw = ImageDraw.Draw(image)
 
-              name="baby_girl" if girl else "baby_boy"
+              width = 14 if not variant else 15
+              depth = 14
 
-              png(assets/f"textures/item/{name}.png",img)
+              top_face(
+                  draw,
+                  depth,
+                  0,
+                  width,
+                  depth,
+                  theme,
+                  rng
+              )
 
-          skins=[
-              (244,202,169),(230,174,132),
-              (194,137,96),(144,91,63),
-              (252,216,185),(179,119,84)
-          ]
+              top_face(
+                  draw,
+                  depth + width,
+                  0,
+                  width,
+                  depth,
+                  theme,
+                  rng
+              )
 
-          hairs=[
-              (52,34,28),(100,65,37),
-              (186,131,62),(221,187,103),
-              (117,49,31),(45,43,54),
-              (138,92,65),(77,49,34)
-          ]
+              positions = [
+                  (0, depth),
+                  (depth, width),
+                  (depth + width, depth),
+                  (depth + width + depth, width)
+              ]
 
-          shirts=[
-              (151,69,100),(69,114,155),
-              (74,137,104),(185,126,73),
-              (119,83,160),(172,87,77),
-              (80,135,145),(201,146,166)
-          ]
+              for x, w in positions:
+                  side_face(
+                      draw,
+                      x,
+                      14,
+                      w,
+                      5,
+                      theme,
+                      rng,
+                      True
+                  )
 
-          eyes=[
-              (65,121,161),(71,133,91),
-              (106,74,53),(85,88,130)
-          ]
+              top_face(
+                  draw,
+                  depth,
+                  19,
+                  width,
+                  depth,
+                  theme,
+                  rng
+              )
 
-          for i in range(24):
+              top_face(
+                  draw,
+                  depth + width,
+                  19,
+                  width,
+                  depth,
+                  theme,
+                  rng
+              )
 
-              rng=random.Random(3100+i)
-              img=blank(64)
+              for x, w in positions:
+                  side_face(
+                      draw,
+                      x,
+                      33,
+                      w,
+                      10,
+                      theme,
+                      rng,
+                      False
+                  )
 
-              skin=skins[i%len(skins)]
-              hair=hairs[(i*3+i//4)%len(hairs)]
-              shirt=shirts[(i*5+i//6)%len(shirts)]
-              eye=eyes[i%len(eyes)]
+              lock_texture(draw, kind)
 
-              pants=rng.choice([
-                  (50,61,91),(63,56,69),
-                  (72,83,107),(74,64,61)
-              ])
+              filename = kind + variant + ".png"
 
-              shoe=(61,43,38)
+              image.save(
+                  os.path.join(PATH, filename),
+                  optimize=True
+              )
 
-              def fabric(x,y,w,h,color):
-                  for yy in range(y,y+h):
-                      for xx in range(x,x+w):
-                          pixel(img,xx,yy,
-                              shade(color,rng.randint(-6,6)))
+              print("Generated:", filename)
 
-              fabric(0,0,32,16,hair)
+              return image
 
-              fabric(8,8,8,8,skin)
-              fabric(0,10,8,6,skin)
-              fabric(16,10,8,6,skin)
+          for kind in ["normal", "trapped"]:
+              for variant in ["", "_left", "_right"]:
+                  image = create_chest(kind, variant)
 
-              rect(img,8,8,8,2,hair)
+                  if kind == "normal":
+                      image.save(
+                          os.path.join(
+                              PATH,
+                              "christmas" + variant + ".png"
+                          ),
+                          optimize=True
+                      )
 
-              for x in range(8,16):
-                  if rng.random()<0.45:
-                      pixel(img,x,10,hair)
+          create_chest("ender")
 
-              rect(img,9,12,2,1,(247,244,233))
-              rect(img,13,12,2,1,(247,244,233))
-
-              pixel(img,10,12,eye)
-              pixel(img,13,12,eye)
-
-              rect(img,11,14,2,1,shade(skin,-40))
-
-              pixel(img,9,13,shade(skin,-16))
-              pixel(img,14,13,shade(skin,-16))
-
-              if i%3==0:
-                  rect(img,8,10,1,5,hair)
-                  rect(img,15,10,1,5,hair)
-
-              if i%4==0:
-                  rect(img,40,8,8,1,shade(hair,14))
-                  rect(img,40,9,2,2,hair)
-
-              fabric(16,16,24,16,shirt)
-
-              rect(img,22,20,4,2,skin)
-              rect(img,23,22,2,2,shade(shirt,-25))
-
-              for y in range(24,31,3):
-                  pixel(img,23,y,(229,206,146))
-
-              rect(img,20,31,8,1,shade(shirt,-28))
-
-              fabric(40,16,16,16,skin)
-              fabric(40,16,16,10,shirt)
-
-              fabric(32,48,16,16,skin)
-              fabric(32,48,16,10,shirt)
-
-              fabric(0,16,16,16,pants)
-              fabric(16,48,16,16,pants)
-
-              fabric(0,29,16,3,shoe)
-              fabric(16,61,16,3,shoe)
-
-              if i%2==0:
-                  rect(img,20,36,8,1,shade(shirt,20))
-                  rect(img,20,46,8,1,shade(shirt,-25))
-
-              png(assets/f"textures/entity/human_{i}.png",img)
-
-          save(recipes/"gold_ring.json",{
-              "type":"minecraft:crafting_shaped",
-              "pattern":[" G ","G G"," G "],
-              "key":{
-                  "G":{"item":"minecraft:gold_nugget"}
-              },
-              "result":{
-                  "item":"familylife:gold_ring",
-                  "count":1
+          metadata = {
+              "pack": {
+                  "pack_format": 34,
+                  "supported_formats": {
+                      "min_inclusive": 15,
+                      "max_inclusive": 64
+                  },
+                  "description": "§c§lНовогодние сундуки §f❄\n§6Подарки, снег и праздничная атмосфера!"
               }
-          })
+          }
 
-          save(recipes/"diamond_ring.json",{
-              "type":"minecraft:crafting_shaped",
-              "pattern":[" D ","G G"," G "],
-              "key":{
-                  "G":{"item":"minecraft:gold_nugget"},
-                  "D":{"item":"minecraft:diamond"}
-              },
-              "result":{
-                  "item":"familylife:diamond_ring",
-                  "count":1
-              }
-          })
+          with open(
+              os.path.join(ROOT, "pack.mcmeta"),
+              "w",
+              encoding="utf-8"
+          ) as f:
+              json.dump(metadata, f, ensure_ascii=False, indent=2)
 
-          save(recipes/"netherite_ring.json",{
-              "type":"minecraft:crafting_shapeless",
-              "ingredients":[
-                  {"item":"familylife:diamond_ring"},
-                  {"item":"minecraft:netherite_scrap"}
-              ],
-              "result":{
-                  "item":"familylife:netherite_ring",
-                  "count":1
-              }
-          })
+          icon = Image.new("RGBA", (128, 128), (13, 50, 37, 255))
+          d = ImageDraw.Draw(icon)
 
-          save(recipes/"bouquet.json",{
-              "type":"minecraft:crafting_shapeless",
-              "ingredients":[
-                  {"item":"minecraft:poppy"},
-                  {"item":"minecraft:cornflower"},
-                  {"item":"minecraft:dandelion"},
-                  {"item":"minecraft:string"}
-              ],
-              "result":{
-                  "item":"familylife:bouquet",
-                  "count":1
-              }
-          })
+          rng = random.Random(2026)
 
-          print("Generated Russian localization")
-          print("Generated all item textures")
-          print("Generated 24 human skins")
-          print("Generated all recipes")
+          for _ in range(90):
+              x = rng.randint(0, 127)
+              y = rng.randint(0, 127)
+
+              d.rectangle(
+                  (x, y, x + 1, y + 1),
+                  fill=(214, 245, 255)
+              )
+
+          d.rectangle((15, 48, 112, 110), fill=(70, 8, 17))
+          d.rectangle((19, 52, 108, 106), fill=(185, 25, 37))
+          d.rectangle((12, 32, 115, 65), fill=(111, 12, 25))
+          d.rectangle((16, 36, 111, 60), fill=(219, 36, 48))
+
+          d.rectangle((54, 35, 73, 106), fill=GOLD_DARK)
+          d.rectangle((57, 35, 70, 106), fill=GOLD)
+          d.rectangle((58, 35, 61, 106), fill=GOLD_LIGHT)
+
+          d.rectangle((17, 68, 110, 75), fill=(17, 116, 52))
+          d.rectangle((49, 53, 78, 82), fill=GOLD_DARK)
+          d.rectangle((53, 57, 74, 78), fill=GOLD)
+          d.rectangle((55, 59, 71, 62), fill=GOLD_LIGHT)
+
+          d.rectangle((61, 65, 66, 71), fill=(75, 42, 11))
+          d.rectangle((63, 69, 64, 75), fill=(75, 42, 11))
+
+          d.rectangle((14, 29, 113, 36), fill=WHITE)
+
+          for x in range(15, 112, 4):
+              h = rng.randint(1, 6)
+              d.rectangle((x, 34, x + 3, 34 + h), fill=SNOW)
+
+          for x, y in [(33, 88), (94, 88), (34, 48), (94, 48)]:
+              snowflake(d, x, y, 2)
+
+          d.polygon(
+              [(63, 30), (37, 12), (31, 24), (42, 32)],
+              fill=GOLD
+          )
+
+          d.polygon(
+              [(65, 30), (91, 12), (97, 24), (86, 32)],
+              fill=GOLD
+          )
+
+          d.rectangle((56, 21, 71, 34), fill=GOLD_LIGHT)
+
+          icon.save(os.path.join(ROOT, "pack.png"))
+
+          print("Christmas resource pack generated successfully!")
           PY
 
-      - name: Validate JSON resources
+      - name: Create Christmas resource pack
+        run: |
+          cd christmas
+          zip -r ../output/Christmas-Chests.zip .
+          cd ..
+
+      - name: Add Christmas textures to existing mod
+        run: |
+          if [ -f "src/main/resources/fabric.mod.json" ] || \
+             [ -f "src/main/resources/META-INF/mods.toml" ] || \
+             [ -f "src/main/resources/META-INF/neoforge.mods.toml" ]; then
+
+            mkdir -p src/main/resources/assets/minecraft/textures/entity/chest
+
+            cp -r christmas/assets/minecraft/textures/entity/chest/*.png \
+              src/main/resources/assets/minecraft/textures/entity/chest/
+
+            echo "Christmas textures added to mod resources."
+          else
+            echo "Standalone resource pack will be generated."
+          fi
+
+      - name: Compile project
         shell: bash
         run: |
-          python3 <<'PY'
-          import json
-          from pathlib import Path
+          if [ -f "./gradlew" ]; then
 
-          files=list(Path("src/main/resources").rglob("*.json"))
+            chmod +x ./gradlew
+            ./gradlew clean build --no-daemon --stacktrace
 
-          for path in files:
-              json.loads(path.read_text(encoding="utf-8"))
+          elif [ -f "build.gradle" ] || [ -f "build.gradle.kts" ]; then
 
-          print(f"Validated {len(files)} JSON resources")
+            gradle clean build --no-daemon --stacktrace
+
+          elif [ -f "./mvnw" ]; then
+
+            chmod +x ./mvnw
+            ./mvnw clean package -DskipTests
+
+          elif [ -f "pom.xml" ]; then
+
+            mvn clean package -DskipTests
+
+          else
+
+            echo "No Gradle or Maven project found."
+            echo "Building standalone Christmas resource pack only."
+
+          fi
+
+      - name: Collect compiled files
+        run: |
+          mkdir -p output
+
+          if [ -d "build/libs" ]; then
+            find build/libs -maxdepth 1 \
+              -name "*.jar" \
+              ! -name "*-sources.jar" \
+              ! -name "*-javadoc.jar" \
+              ! -name "*-dev.jar" \
+              -exec cp {} output/ \;
+          fi
+
+          if [ -d "target" ]; then
+            find target -maxdepth 1 \
+              -name "*.jar" \
+              ! -name "*-sources.jar" \
+              ! -name "*-javadoc.jar" \
+              ! -name "original-*" \
+              -exec cp {} output/ \;
+          fi
+
+          echo "Build files:"
+          ls -lah output/
+
+      - name: Verify generated resource pack
+        run: |
+          unzip -t output/Christmas-Chests.zip
+
+          python <<'PY'
+          from PIL import Image
+          import glob
+
+          textures = glob.glob(
+              "christmas/assets/minecraft/textures/entity/chest/*.png"
+          )
+
+          assert len(textures) == 10, "Missing chest textures"
+
+          for file in textures:
+              with Image.open(file) as img:
+                  assert img.size == (256, 256)
+                  img.verify()
+                  print("OK:", file)
+
+          print("All textures verified successfully!")
           PY
 
-      - name: Upload generated source project
+      - name: Upload finished build
         uses: actions/upload-artifact@v4
         with:
-          name: FamilyLife-2.2-SOURCE
-          path: |
-            src/
-            build.gradle
-            settings.gradle
-            gradle.properties
-          retention-days: 30
-
-      - name: Compile Family Life 2.2
-        shell: bash
-        run: |
-          gradle clean build --no-daemon --stacktrace
-
-      - name: Verify compiled mod
-        shell: bash
-        run: |
-          FILE="build/libs/familylife-${MOD_VERSION}.jar"
-
-          test -f "$FILE"
-
-          jar tf "$FILE" > contents.txt
-
-          grep 'FamilyLife.class' contents.txt
-          grep 'FamilyEvents.class' contents.txt
-          grep 'FamilyData.class' contents.txt
-          grep 'FamilyClient.class' contents.txt
-          grep 'FamilyGuide.class' contents.txt
-          grep 'HumanRenderer.class' contents.txt
-          grep 'Settings.class' contents.txt
-          grep 'baby_boy.png' contents.txt
-          grep 'baby_girl.png' contents.txt
-          grep 'human_23.png' contents.txt
-          grep 'META-INF/mods.toml' contents.txt
-
-          echo "Family Life JAR created successfully"
-
-          ls -lh build/libs/
-
-      - name: Upload Family Life 2.2
-        uses: actions/upload-artifact@v4
-        with:
-          name: FamilyLife-2.2.0-Forge-1.20.1
-          path: build/libs/familylife-*.jar
+          name: Minecraft-NewYear-Build
+          path: output/
           if-no-files-found: error
           retention-days: 30
+          compression-level: 9
+
+      - name: Build summary
+        run: |
+          echo "## 🎄 Новогодняя сборка готова!" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### 🎁 Праздничные сундуки" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Одинарные сундуки" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Двойные сундуки" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Сундуки-ловушки" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Эндер-сундуки" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Новогодние текстуры" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Ресурспак ZIP" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### 📦 Готовые файлы" >> $GITHUB_STEP_SUMMARY
+
+          for file in output/*; do
+            echo "- $(basename "$file")" >> $GITHUB_STEP_SUMMARY
+          done

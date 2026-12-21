@@ -9,7 +9,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      MOD_VERSION: '1.0.2'
+      MOD_VERSION: '1.1.0'
 
     steps:
       - name: Checkout repository
@@ -28,9 +28,16 @@ jobs:
 
       - name: Generate Project Files
         run: |
+          mkdir -p src/main/java/com/tgmusic/block
+          mkdir -p src/main/java/com/tgmusic/network
           mkdir -p src/main/java/com/tgmusic/client/gui
           mkdir -p src/main/resources/META-INF
           mkdir -p src/main/resources/assets/tgmusic/lang
+          mkdir -p src/main/resources/assets/tgmusic/models/block
+          mkdir -p src/main/resources/assets/tgmusic/models/item
+          mkdir -p src/main/resources/assets/tgmusic/blockstates
+          mkdir -p src/main/resources/assets/tgmusic/textures/block
+          mkdir -p src/main/resources/data/tgmusic/recipes
 
           cat << 'EOF' > settings.gradle
           pluginManagement {
@@ -56,7 +63,7 @@ jobs:
               id 'net.minecraftforge.gradle' version '[6.0,6.2)'
           }
 
-          version = '1.0.2'
+          version = '1.1.0'
           group = 'com.tgmusic'
           archivesBaseName = 'TGMusic-1.20.1'
 
@@ -117,16 +124,18 @@ jobs:
 
           [[mods]]
           modId="tgmusic"
-          version="1.0.2"
-          displayName="Telegram Music Player"
-          description="Музыка из Telegram прямо в игре с вечным сохранением и умным фильтром!"
+          version="1.1.0"
+          displayName="Telegram Music & Speaker"
+          description="Музыка из Telegram, синхронное прослушивание и домашняя колонка!"
           authors="FamilyLife Team"
           EOF
 
           cat << 'EOF' > src/main/resources/assets/tgmusic/lang/ru_ru.json
           {
+              "block.tgmusic.speaker": "Музыкальная колонка",
+              "item.tgmusic.speaker": "Музыкальная колонка",
               "key.categories.tgmusic": "Telegram Музыка",
-              "key.tgmusic.gui": "Открыть меню плеера (Ю)",
+              "key.tgmusic.gui": "Открыть плеер (Ю)",
               "key.tgmusic.vol_up": "Громкость +",
               "key.tgmusic.vol_down": "Громкость -",
               "key.tgmusic.next": "Следующий трек",
@@ -135,28 +144,187 @@ jobs:
           }
           EOF
 
+          cat << 'EOF' > src/main/resources/assets/tgmusic/blockstates/speaker.json
+          {
+              "variants": {
+                  "": { "model": "tgmusic:block/speaker" }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > src/main/resources/assets/tgmusic/models/block/speaker.json
+          {
+              "parent": "minecraft:block/cube",
+              "textures": {
+                  "down": "tgmusic:block/speaker_bottom",
+                  "up": "tgmusic:block/speaker_top",
+                  "north": "tgmusic:block/speaker_front",
+                  "south": "tgmusic:block/speaker_side",
+                  "east": "tgmusic:block/speaker_side",
+                  "west": "tgmusic:block/speaker_side",
+                  "particle": "tgmusic:block/speaker_front"
+              }
+          }
+          EOF
+
+          cat << 'EOF' > src/main/resources/assets/tgmusic/models/item/speaker.json
+          {
+              "parent": "tgmusic:block/speaker"
+          }
+          EOF
+
+          cat << 'EOF' > src/main/resources/data/tgmusic/recipes/speaker.json
+          {
+              "type": "minecraft:crafting_shaped",
+              "pattern": [
+                  "PPP",
+                  "PIP",
+                  "PRP"
+              ],
+              "key": {
+                  "P": { "tag": "minecraft:planks" },
+                  "I": { "item": "minecraft:iron_ingot" },
+                  "R": { "item": "minecraft:redstone" }
+              },
+              "result": {
+                  "item": "tgmusic:speaker",
+                  "count": 1
+              }
+          }
+          EOF
+
+      - name: Generate Speaker Textures (Python)
+        run: |
+          python3 - << 'EOF'
+          import zlib, struct
+
+          def create_png(filename, pixels):
+              width = 16
+              height = 16
+              raw_data = bytearray()
+              for row in pixels:
+                  raw_data.append(0) # filter type none
+                  for r, g, b in row:
+                      raw_data.extend([r, g, b, 255])
+              
+              ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+              ihdr_crc = zlib.crc32(b"IHDR" + ihdr)
+              ihdr_chunk = struct.pack(">I", 13) + b"IHDR" + ihdr + struct.pack(">I", ihdr_crc)
+              
+              compressed = zlib.compress(bytes(raw_data))
+              idat_crc = zlib.crc32(b"IDAT" + compressed)
+              idat_chunk = struct.pack(">I", len(compressed)) + b"IDAT" + compressed + struct.pack(">I", idat_crc)
+              
+              iend_crc = zlib.crc32(b"IEND")
+              iend_chunk = struct.pack(">I", 0) + b"IEND" + struct.pack(">I", iend_crc)
+              
+              with open(filename, "wb") as f:
+                  f.write(b"\x89PNG\r\n\x1a\n" + ihdr_chunk + idat_chunk + iend_chunk)
+
+          # Front: Speaker mesh + cone
+          front = [[(70, 45, 25) for _ in range(16)] for _ in range(16)]
+          for y in range(2, 14):
+              for x in range(2, 14):
+                  front[y][x] = (30, 30, 32) if (x + y) % 2 == 0 else (22, 22, 24)
+          # Big circle center
+          for y in range(5, 11):
+              for x in range(5, 11):
+                  front[y][x] = (45, 45, 50)
+          for y in range(7, 9):
+              for x in range(7, 9):
+                  front[y][x] = (200, 150, 40) # golden center dust cap
+          create_png("src/main/resources/assets/tgmusic/textures/block/speaker_front.png", front)
+
+          # Side & Bottom: Wood finish
+          side = [[(75 + (x % 3)*5 - (y % 2)*4, 50 + (x % 2)*4, 30) for x in range(16)] for y in range(16)]
+          create_png("src/main/resources/assets/tgmusic/textures/block/speaker_side.png", side)
+          create_png("src/main/resources/assets/tgmusic/textures/block/speaker_bottom.png", side)
+
+          # Top: Wood with knobs and lights
+          top = [[(75 + (x % 3)*5, 50, 30) for x in range(16)] for y in range(16)]
+          # Knobs
+          for y in range(6, 10):
+              for x in (4, 5, 10, 11):
+                  top[y][x] = (40, 40, 40)
+          top[7][5] = (220, 220, 220)
+          top[7][11] = (220, 220, 220)
+          # LED indicator
+          top[3][8] = (0, 255, 120)
+          create_png("src/main/resources/assets/tgmusic/textures/block/speaker_top.png", top)
+          print("Speaker textures generated successfully!")
+          EOF
+
+      - name: Generate Java Source Code
+        run: |
           cat << 'EOF' > src/main/java/com/tgmusic/TGMusicMod.java
           package com.tgmusic;
 
+          import com.tgmusic.block.SpeakerBlock;
+          import com.tgmusic.block.SpeakerBlockEntity;
           import com.tgmusic.client.TGClientEvents;
           import com.tgmusic.client.TGKeyBindings;
+          import com.tgmusic.network.TGNetwork;
+          import net.minecraft.world.item.BlockItem;
+          import net.minecraft.world.item.CreativeModeTabs;
+          import net.minecraft.world.item.Item;
+          import net.minecraft.world.level.block.Block;
+          import net.minecraft.world.level.block.SoundType;
+          import net.minecraft.world.level.block.entity.BlockEntityType;
+          import net.minecraft.world.level.block.state.BlockBehaviour;
+          import net.minecraft.world.level.material.MapColor;
           import net.minecraftforge.api.distmarker.Dist;
           import net.minecraftforge.common.MinecraftForge;
+          import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
           import net.minecraftforge.fml.DistExecutor;
           import net.minecraftforge.fml.common.Mod;
           import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
+          import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
           import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+          import net.minecraftforge.registries.DeferredRegister;
+          import net.minecraftforge.registries.ForgeRegistries;
+          import net.minecraftforge.registries.RegistryObject;
 
           @Mod(TGMusicMod.MODID)
           public class TGMusicMod {
               public static final String MODID = "tgmusic";
 
+              public static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(ForgeRegistries.BLOCKS, MODID);
+              public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, MODID);
+              public static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES = DeferredRegister.create(ForgeRegistries.BLOCK_ENTITY_TYPES, MODID);
+
+              public static final RegistryObject<Block> SPEAKER_BLOCK = BLOCKS.register("speaker",
+                      () -> new SpeakerBlock(BlockBehaviour.Properties.of().mapColor(MapColor.WOOD).strength(1.8f).sound(SoundType.WOOD)));
+
+              public static final RegistryObject<Item> SPEAKER_ITEM = ITEMS.register("speaker",
+                      () -> new BlockItem(SPEAKER_BLOCK.get(), new Item.Properties()));
+
+              public static final RegistryObject<BlockEntityType<SpeakerBlockEntity>> SPEAKER_BE = BLOCK_ENTITIES.register("speaker",
+                      () -> BlockEntityType.Builder.of(SpeakerBlockEntity::new, SPEAKER_BLOCK.get()).build(null));
+
               public TGMusicMod() {
+                  var bus = FMLJavaModLoadingContext.get().getModEventBus();
+                  BLOCKS.register(bus);
+                  ITEMS.register(bus);
+                  BLOCK_ENTITIES.register(bus);
+
+                  bus.addListener(this::commonSetup);
+                  bus.addListener(this::addCreative);
+
                   DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> {
-                      FMLJavaModLoadingContext.get().getModEventBus().addListener(this::clientSetup);
-                      FMLJavaModLoadingContext.get().getModEventBus().addListener(TGKeyBindings::registerKeys);
+                      bus.addListener(this::clientSetup);
+                      bus.addListener(TGKeyBindings::registerKeys);
                       MinecraftForge.EVENT_BUS.register(new TGClientEvents());
                   });
+              }
+
+              private void commonSetup(final FMLCommonSetupEvent event) {
+                  event.enqueueWork(TGNetwork::register);
+              }
+
+              private void addCreative(BuildCreativeModeTabContentsEvent event) {
+                  if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS || event.getTabKey() == CreativeModeTabs.REDSTONE_BLOCKS) {
+                      event.accept(SPEAKER_ITEM.get());
+                  }
               }
 
               private void clientSetup(final FMLClientSetupEvent event) {
@@ -165,41 +333,6 @@ jobs:
                   if (!TGConfig.botToken.isEmpty()) {
                       TGApi.refreshTracksAsync(null);
                   }
-              }
-          }
-          EOF
-
-          cat << 'EOF' > src/main/java/com/tgmusic/TGTrack.java
-          package com.tgmusic;
-
-          public class TGTrack {
-              public final String fileId;
-              public final String title;
-              public final String performer;
-              public final int duration;
-              public final String senderName;
-              public final String senderUsername;
-              public final long senderId;
-
-              public TGTrack(String fileId, String title, String performer, int duration, String senderName, String senderUsername, long senderId) {
-                  this.fileId = fileId;
-                  this.title = (title == null || title.isBlank()) ? "Аудиозапись" : title;
-                  this.performer = (performer == null || performer.isBlank()) ? "Неизвестный автор" : performer;
-                  this.duration = duration;
-                  this.senderName = (senderName == null || senderName.isBlank()) ? "Неизвестно" : senderName;
-                  this.senderUsername = senderUsername == null ? "" : senderUsername;
-                  this.senderId = senderId;
-              }
-
-              public String getDisplayName() {
-                  return performer + " - " + title;
-              }
-
-              public String getFormattedDuration() {
-                  if (duration <= 0) return "--:--";
-                  int m = duration / 60;
-                  int s = duration % 60;
-                  return String.format("%02d:%02d", m, s);
               }
           }
           EOF
@@ -271,9 +404,11 @@ jobs:
 
               public static void save() {
                   try {
-                      File dir = new File(Minecraft.getInstance().gameDirectory, "config");
-                      if (!dir.exists()) dir.mkdirs();
-                      configFile = new File(dir, "tgmusic.json");
+                      if (configFile == null) {
+                          File dir = new File(Minecraft.getInstance().gameDirectory, "config");
+                          if (!dir.exists()) dir.mkdirs();
+                          configFile = new File(dir, "tgmusic.json");
+                      }
 
                       JsonObject obj = new JsonObject();
                       obj.addProperty("botToken", botToken);
@@ -291,9 +426,11 @@ jobs:
 
               public static synchronized void saveTracks() {
                   try {
-                      File dir = new File(Minecraft.getInstance().gameDirectory, "config");
-                      if (!dir.exists()) dir.mkdirs();
-                      tracksFile = new File(dir, "tgmusic_tracks.json");
+                      if (tracksFile == null) {
+                          File dir = new File(Minecraft.getInstance().gameDirectory, "config");
+                          if (!dir.exists()) dir.mkdirs();
+                          tracksFile = new File(dir, "tgmusic_tracks.json");
+                      }
 
                       JsonArray arr = new JsonArray();
                       for (TGTrack t : savedTracks) {
@@ -314,6 +451,41 @@ jobs:
                   } catch (Exception e) {
                       e.printStackTrace();
                   }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > src/main/java/com/tgmusic/TGTrack.java
+          package com.tgmusic;
+
+          public class TGTrack {
+              public final String fileId;
+              public final String title;
+              public final String performer;
+              public final int duration;
+              public final String senderName;
+              public final String senderUsername;
+              public final long senderId;
+
+              public TGTrack(String fileId, String title, String performer, int duration, String senderName, String senderUsername, long senderId) {
+                  this.fileId = fileId;
+                  this.title = (title == null || title.isBlank()) ? "Аудиозапись" : title;
+                  this.performer = (performer == null || performer.isBlank()) ? "Неизвестный автор" : performer;
+                  this.duration = duration;
+                  this.senderName = (senderName == null || senderName.isBlank()) ? "Неизвестно" : senderName;
+                  this.senderUsername = senderUsername == null ? "" : senderUsername;
+                  this.senderId = senderId;
+              }
+
+              public String getDisplayName() {
+                  return performer + " - " + title;
+              }
+
+              public String getFormattedDuration() {
+                  if (duration <= 0) return "--:--";
+                  int m = duration / 60;
+                  int s = duration % 60;
+                  return String.format("%02d:%02d", m, s);
               }
           }
           EOF
@@ -368,7 +540,7 @@ jobs:
                           HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
 
                           if (response.statusCode() == 401 || response.statusCode() == 404) {
-                              lastStatus = "§cНеверный токен бота! Проверьте ввод.";
+                              lastStatus = "§cНеверный токен бота!";
                               isRefreshing = false;
                               if (callback != null) callback.accept(lastStatus);
                               return;
@@ -407,7 +579,6 @@ jobs:
                               if (audio != null && audio.has("file_id")) {
                                   String fileId = audio.get("file_id").getAsString();
 
-                                  // Extract sender info from message or forwarded message
                                   String senderName = "Канал";
                                   String senderUsername = "";
                                   long senderId = 0;
@@ -433,7 +604,6 @@ jobs:
                                   String performer = audio.has("performer") ? audio.get("performer").getAsString() : senderName;
                                   int duration = audio.has("duration") ? audio.get("duration").getAsInt() : 0;
 
-                                  // Avoid duplicates in savedTracks
                                   boolean exists = false;
                                   for (TGTrack t : TGConfig.savedTracks) {
                                       if (t.fileId.equals(fileId)) { exists = true; break; }
@@ -452,9 +622,9 @@ jobs:
                           rebuildFilteredPlaylist();
 
                           if (TGConfig.savedTracks.isEmpty()) {
-                              lastStatus = "§eБот подключён, но ему ещё не прислали ни одной песни!";
+                              lastStatus = "§eПесен пока нет. Скиньте MP3 боту в Telegram!";
                           } else if (activePlaylist.isEmpty()) {
-                              lastStatus = "§6Песни есть (" + TGConfig.savedTracks.size() + " шт.), но они от других юзеров!";
+                              lastStatus = "§6Песни есть, но они отфильтрованы по юзеру!";
                           } else {
                               lastStatus = "§aНайдено треков: " + activePlaylist.size();
                           }
@@ -529,6 +699,7 @@ jobs:
           import javazoom.jl.decoder.Header;
           import javazoom.jl.decoder.SampleBuffer;
           import net.minecraft.client.Minecraft;
+          import net.minecraft.core.BlockPos;
           import net.minecraft.network.chat.Component;
 
           import javax.sound.sampled.AudioFormat;
@@ -552,6 +723,7 @@ jobs:
               public static boolean isPlaying = false;
               public static boolean isPaused = false;
               public static int currentIndex = -1;
+              public static BlockPos speakerPos = null; // null = Headphones, non-null = Speaker in world
 
               private static volatile boolean stopRequested = false;
               private static SourceDataLine activeLine = null;
@@ -560,53 +732,46 @@ jobs:
                   TGApi.rebuildFilteredPlaylist();
               }
 
-              public static synchronized void playTrack(int index) {
+              public static synchronized void playTrackLocal(int index, BlockPos pos, String initiator) {
                   if (index < 0 || index >= TGApi.activePlaylist.size()) return;
                   currentIndex = index;
+                  speakerPos = pos;
                   TGTrack track = TGApi.activePlaylist.get(index);
                   currentTrack = track;
-                  stopCurrent();
+                  stopCurrentInternal();
+
+                  if (initiator != null && !initiator.isEmpty()) {
+                      showToast("§e[TG] §f" + initiator + " §7включил(а): §b" + track.getDisplayName());
+                  }
 
                   playerExecutor.submit(() -> {
                       try {
-                          showToast("§e[TG] Загрузка: " + track.title + "...");
                           File file = TGApi.downloadTrackFile(track);
                           playMp3File(file, track);
                       } catch (Exception e) {
-                          showToast("§c[TG] Ошибка воспроизведения: " + e.getMessage());
+                          showToast("§c[TG] Ошибка: " + e.getMessage());
                           isPlaying = false;
                           isPaused = false;
                       }
                   });
               }
 
-              public static synchronized void togglePause() {
-                  if (currentTrack == null && !TGApi.activePlaylist.isEmpty()) {
-                      playTrack(0);
-                      return;
-                  }
-                  isPaused = !isPaused;
-                  if (isPaused) {
-                      showToast("§6[TG] Музыка на паузе ⏸");
-                  } else {
-                      showToast("§a[TG] Воспроизведение ▶");
+              public static synchronized void togglePauseLocal(boolean paused, String initiator) {
+                  isPaused = paused;
+                  if (initiator != null && !initiator.isEmpty()) {
+                      showToast(isPaused ? "§6[TG] §f" + initiator + " §7поставил(а) на паузу ⏸"
+                                         : "§a[TG] §f" + initiator + " §7продолжил(а) трек ▶");
                   }
               }
 
-              public static synchronized void next() {
-                  if (TGApi.activePlaylist.isEmpty()) return;
-                  int nextIdx = (currentIndex + 1) % TGApi.activePlaylist.size();
-                  playTrack(nextIdx);
+              public static synchronized void stopLocal(String initiator) {
+                  stopCurrentInternal();
+                  if (initiator != null && !initiator.isEmpty()) {
+                      showToast("§c[TG] §f" + initiator + " §7остановил(а) музыку ⏹");
+                  }
               }
 
-              public static synchronized void prev() {
-                  if (TGApi.activePlaylist.isEmpty()) return;
-                  int prevIdx = currentIndex - 1;
-                  if (prevIdx < 0) prevIdx = TGApi.activePlaylist.size() - 1;
-                  playTrack(prevIdx);
-              }
-
-              public static synchronized void stopCurrent() {
+              public static synchronized void stopCurrentInternal() {
                   stopRequested = true;
                   isPlaying = false;
                   isPaused = false;
@@ -621,7 +786,6 @@ jobs:
               public static void changeVolume(float delta) {
                   TGConfig.volume = Math.max(0.0f, Math.min(1.0f, TGConfig.volume + delta));
                   TGConfig.save();
-                  applyVolumeToLine();
 
                   int percent = Math.round(TGConfig.volume * 100f);
                   int bars = (percent / 10);
@@ -633,15 +797,19 @@ jobs:
                   showToast("§fГромкость TG: " + percent + "% [" + bar + "§f]");
               }
 
-              private static void applyVolumeToLine() {
+              private static void updateLineGain(float distanceFactor) {
                   if (activeLine != null && activeLine.isOpen()) {
                       try {
                           if (activeLine.isControlSupported(FloatControl.Type.MASTER_GAIN)) {
                               FloatControl gain = (FloatControl) activeLine.getControl(FloatControl.Type.MASTER_GAIN);
-                              float vol = Math.max(0.0001f, TGConfig.volume);
-                              float dB = (float) (Math.log10(vol) * 20.0f);
-                              dB = Math.max(gain.getMinimum(), Math.min(gain.getMaximum(), dB));
-                              gain.setValue(dB);
+                              float vol = TGConfig.volume * distanceFactor;
+                              if (vol <= 0.001f) {
+                                  gain.setValue(gain.getMinimum());
+                              } else {
+                                  float dB = (float) (Math.log10(vol) * 20.0f);
+                                  dB = Math.max(gain.getMinimum(), Math.min(gain.getMaximum(), dB));
+                                  gain.setValue(dB);
+                              }
                           }
                       } catch (Exception ignored) {}
                   }
@@ -651,8 +819,6 @@ jobs:
                   stopRequested = false;
                   isPlaying = true;
                   isPaused = false;
-
-                  showToast("§b▶ Сейчас играет: §f" + track.getDisplayName());
 
                   try (FileInputStream fis = new FileInputStream(file);
                        BufferedInputStream bis = new BufferedInputStream(fis)) {
@@ -669,16 +835,24 @@ jobs:
                       activeLine = AudioSystem.getSourceDataLine(audioFormat);
                       activeLine.open(audioFormat);
                       activeLine.start();
-                      applyVolumeToLine();
 
                       byte[] pcm = toByteArray(sampleBuffer.getBuffer(), sampleBuffer.getBufferLength());
                       activeLine.write(pcm, 0, pcm.length);
                       bitstream.closeFrame();
 
+                      int frameCounter = 0;
+
                       while (!stopRequested) {
                           if (isPaused) {
                               Thread.sleep(50);
                               continue;
+                          }
+
+                          // Spatial distance update for Speaker every 8 frames (~200ms)
+                          frameCounter++;
+                          if (frameCounter % 8 == 0) {
+                              float distanceFactor = calculateSpeakerDistanceFactor();
+                              updateLineGain(distanceFactor);
                           }
 
                           header = bitstream.readFrame();
@@ -697,9 +871,9 @@ jobs:
                       }
 
                       if (!stopRequested && TGConfig.repeatTrack) {
-                          playTrack(currentIndex);
+                          playTrackLocal(currentIndex, speakerPos, null);
                       } else if (!stopRequested && currentIndex + 1 < TGApi.activePlaylist.size()) {
-                          next();
+                          playTrackLocal(currentIndex + 1, speakerPos, null);
                       } else {
                           isPlaying = false;
                       }
@@ -707,6 +881,19 @@ jobs:
                   } catch (Exception e) {
                       isPlaying = false;
                   }
+              }
+
+              private static float calculateSpeakerDistanceFactor() {
+                  if (speakerPos == null) return 1.0f; // Headphones mode
+                  Minecraft mc = Minecraft.getInstance();
+                  if (mc.player == null) return 0.0f;
+
+                  double distSq = mc.player.distanceToSqr(speakerPos.getX() + 0.5, speakerPos.getY() + 0.5, speakerPos.getZ() + 0.5);
+                  double maxDist = 36.0;
+                  if (distSq >= maxDist * maxDist) return 0.0f;
+
+                  float ratio = 1.0f - (float) (Math.sqrt(distSq) / maxDist);
+                  return ratio * ratio; // Quadratic drop-off for realistic distance falloff
               }
 
               private static byte[] toByteArray(short[] samples, int length) {
@@ -723,6 +910,237 @@ jobs:
                   if (mc.gui != null) {
                       mc.gui.setOverlayMessage(Component.literal(text), false);
                   }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > src/main/java/com/tgmusic/block/SpeakerBlock.java
+          package com.tgmusic.block;
+
+          import com.tgmusic.TGPlayer;
+          import com.tgmusic.client.gui.TGMusicScreen;
+          import net.minecraft.client.Minecraft;
+          import net.minecraft.core.BlockPos;
+          import net.minecraft.world.InteractionHand;
+          import net.minecraft.world.InteractionResult;
+          import net.minecraft.world.entity.player.Player;
+          import net.minecraft.world.level.Level;
+          import net.minecraft.world.level.block.Block;
+          import net.minecraft.world.level.block.EntityBlock;
+          import net.minecraft.world.level.block.entity.BlockEntity;
+          import net.minecraft.world.level.block.state.BlockState;
+          import net.minecraft.world.phys.BlockHitResult;
+          import net.minecraftforge.api.distmarker.Dist;
+          import net.minecraftforge.fml.DistExecutor;
+          import org.jetbrains.annotations.Nullable;
+
+          public class SpeakerBlock extends Block implements EntityBlock {
+              public SpeakerBlock(Properties properties) {
+                  super(properties);
+              }
+
+              @Nullable
+              @Override
+              public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+                  return new SpeakerBlockEntity(pos, state);
+              }
+
+              @Override
+              public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+                  if (level.isClientSide) {
+                      DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> openScreen(pos));
+                  }
+                  return InteractionResult.sidedSuccess(level.isClientSide);
+              }
+
+              private static void openScreen(BlockPos pos) {
+                  Minecraft.getInstance().setScreen(new TGMusicScreen(pos));
+              }
+
+              @Override
+              public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
+                  if (!state.is(newState.getBlock())) {
+                      if (level.isClientSide) {
+                          if (TGPlayer.isPlaying && TGPlayer.speakerPos != null && TGPlayer.speakerPos.equals(pos)) {
+                              TGPlayer.stopCurrentInternal();
+                          }
+                      }
+                      super.onRemove(state, level, pos, newState, isMoving);
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > src/main/java/com/tgmusic/block/SpeakerBlockEntity.java
+          package com.tgmusic.block;
+
+          import com.tgmusic.TGMusicMod;
+          import net.minecraft.core.BlockPos;
+          import net.minecraft.world.level.block.entity.BlockEntity;
+          import net.minecraft.world.level.block.state.BlockState;
+
+          public class SpeakerBlockEntity extends BlockEntity {
+              public SpeakerBlockEntity(BlockPos pos, BlockState blockState) {
+                  super(TGMusicMod.SPEAKER_BE.get(), pos, blockState);
+              }
+          }
+          EOF
+
+          cat << 'EOF' > src/main/java/com/tgmusic/network/TGNetwork.java
+          package com.tgmusic.network;
+
+          import com.tgmusic.TGMusicMod;
+          import net.minecraft.resources.ResourceLocation;
+          import net.minecraftforge.network.NetworkRegistry;
+          import net.minecraftforge.network.simple.SimpleChannel;
+
+          public class TGNetwork {
+              private static final String PROTOCOL_VERSION = "1.1";
+              public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
+                      new ResourceLocation(TGMusicMod.MODID, "main"),
+                      () -> PROTOCOL_VERSION,
+                      PROTOCOL_VERSION::equals,
+                      PROTOCOL_VERSION::equals
+              );
+
+              public static void register() {
+                  int id = 0;
+                  CHANNEL.registerMessage(id++, PacketMusicAction.class, PacketMusicAction::encode, PacketMusicAction::decode, PacketMusicAction::handle);
+                  CHANNEL.registerMessage(id++, PacketSyncMusic.class, PacketSyncMusic::encode, PacketSyncMusic::decode, PacketSyncMusic::handle);
+              }
+          }
+          EOF
+
+          cat << 'EOF' > src/main/java/com/tgmusic/network/PacketMusicAction.java
+          package com.tgmusic.network;
+
+          import net.minecraft.core.BlockPos;
+          import net.minecraft.network.FriendlyByteBuf;
+          import net.minecraft.server.level.ServerPlayer;
+          import net.minecraftforge.network.NetworkEvent;
+          import net.minecraftforge.network.PacketDistributor;
+
+          import java.util.function.Supplier;
+
+          public class PacketMusicAction {
+              public static final int ACTION_PLAY = 0;
+              public static final int ACTION_PAUSE = 1;
+              public static final int ACTION_STOP = 2;
+              public static final int ACTION_NEXT = 3;
+              public static final int ACTION_PREV = 4;
+
+              public final int action;
+              public final int trackIndex;
+              public final BlockPos speakerPos;
+
+              public PacketMusicAction(int action, int trackIndex, BlockPos speakerPos) {
+                  this.action = action;
+                  this.trackIndex = trackIndex;
+                  this.speakerPos = speakerPos;
+              }
+
+              public static void encode(PacketMusicAction msg, FriendlyByteBuf buf) {
+                  buf.writeInt(msg.action);
+                  buf.writeInt(msg.trackIndex);
+                  buf.writeBoolean(msg.speakerPos != null);
+                  if (msg.speakerPos != null) {
+                      buf.writeBlockPos(msg.speakerPos);
+                  }
+              }
+
+              public static PacketMusicAction decode(FriendlyByteBuf buf) {
+                  int action = buf.readInt();
+                  int trackIndex = buf.readInt();
+                  boolean hasPos = buf.readBoolean();
+                  BlockPos pos = hasPos ? buf.readBlockPos() : null;
+                  return new PacketMusicAction(action, trackIndex, pos);
+              }
+
+              public static void handle(PacketMusicAction msg, Supplier<NetworkEvent.Context> ctx) {
+                  ctx.get().enqueueWork(() -> {
+                      ServerPlayer sender = ctx.get().getSender();
+                      String senderName = sender != null ? sender.getName().getString() : "Игрок";
+
+                      // Broadcast synchronization to all players
+                      TGNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(),
+                              new PacketSyncMusic(msg.action, msg.trackIndex, msg.speakerPos, senderName));
+                  });
+                  ctx.get().setPacketHandled(true);
+              }
+          }
+          EOF
+
+          cat << 'EOF' > src/main/java/com/tgmusic/network/PacketSyncMusic.java
+          package com.tgmusic.network;
+
+          import com.tgmusic.TGApi;
+          import com.tgmusic.TGPlayer;
+          import net.minecraft.core.BlockPos;
+          import net.minecraft.network.FriendlyByteBuf;
+          import net.minecraftforge.network.NetworkEvent;
+
+          import java.util.function.Supplier;
+
+          public class PacketSyncMusic {
+              public final int action;
+              public final int trackIndex;
+              public final BlockPos speakerPos;
+              public final String initiator;
+
+              public PacketSyncMusic(int action, int trackIndex, BlockPos speakerPos, String initiator) {
+                  this.action = action;
+                  this.trackIndex = trackIndex;
+                  this.speakerPos = speakerPos;
+                  this.initiator = initiator;
+              }
+
+              public static void encode(PacketSyncMusic msg, FriendlyByteBuf buf) {
+                  buf.writeInt(msg.action);
+                  buf.writeInt(msg.trackIndex);
+                  buf.writeBoolean(msg.speakerPos != null);
+                  if (msg.speakerPos != null) {
+                      buf.writeBlockPos(msg.speakerPos);
+                  }
+                  buf.writeUtf(msg.initiator);
+              }
+
+              public static PacketSyncMusic decode(FriendlyByteBuf buf) {
+                  int action = buf.readInt();
+                  int trackIndex = buf.readInt();
+                  boolean hasPos = buf.readBoolean();
+                  BlockPos pos = hasPos ? buf.readBlockPos() : null;
+                  String initiator = buf.readUtf();
+                  return new PacketSyncMusic(action, trackIndex, pos, initiator);
+              }
+
+              public static void handle(PacketSyncMusic msg, Supplier<NetworkEvent.Context> ctx) {
+                  ctx.get().enqueueWork(() -> {
+                      switch (msg.action) {
+                          case PacketMusicAction.ACTION_PLAY -> {
+                              TGPlayer.playTrackLocal(msg.trackIndex, msg.speakerPos, msg.initiator);
+                          }
+                          case PacketMusicAction.ACTION_PAUSE -> {
+                              TGPlayer.togglePauseLocal(!TGPlayer.isPaused, msg.initiator);
+                          }
+                          case PacketMusicAction.ACTION_STOP -> {
+                              TGPlayer.stopLocal(msg.initiator);
+                          }
+                          case PacketMusicAction.ACTION_NEXT -> {
+                              if (!TGApi.activePlaylist.isEmpty()) {
+                                  int nxt = (TGPlayer.currentIndex + 1) % TGApi.activePlaylist.size();
+                                  TGPlayer.playTrackLocal(nxt, msg.speakerPos, msg.initiator);
+                              }
+                          }
+                          case PacketMusicAction.ACTION_PREV -> {
+                              if (!TGApi.activePlaylist.isEmpty()) {
+                                  int prv = TGPlayer.currentIndex - 1;
+                                  if (prv < 0) prv = TGApi.activePlaylist.size() - 1;
+                                  TGPlayer.playTrackLocal(prv, msg.speakerPos, msg.initiator);
+                              }
+                          }
+                      }
+                  });
+                  ctx.get().setPacketHandled(true);
               }
           }
           EOF
@@ -768,6 +1186,8 @@ jobs:
 
           import com.tgmusic.TGPlayer;
           import com.tgmusic.client.gui.TGMusicScreen;
+          import com.tgmusic.network.PacketMusicAction;
+          import com.tgmusic.network.TGNetwork;
           import net.minecraft.client.Minecraft;
           import net.minecraftforge.event.TickEvent;
           import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -780,7 +1200,7 @@ jobs:
                   if (mc.player == null) return;
 
                   if (TGKeyBindings.keyOpenGui != null && TGKeyBindings.keyOpenGui.consumeClick()) {
-                      mc.setScreen(new TGMusicScreen());
+                      mc.setScreen(new TGMusicScreen(null)); // Open Headphones/Global mode
                   }
                   if (TGKeyBindings.keyVolUp != null && TGKeyBindings.keyVolUp.consumeClick()) {
                       TGPlayer.changeVolume(+0.05f);
@@ -789,13 +1209,13 @@ jobs:
                       TGPlayer.changeVolume(-0.05f);
                   }
                   if (TGKeyBindings.keyPlayPause != null && TGKeyBindings.keyPlayPause.consumeClick()) {
-                      TGPlayer.togglePause();
+                      TGNetwork.CHANNEL.sendToServer(new PacketMusicAction(PacketMusicAction.ACTION_PAUSE, -1, TGPlayer.speakerPos));
                   }
                   if (TGKeyBindings.keyNext != null && TGKeyBindings.keyNext.consumeClick()) {
-                      TGPlayer.next();
+                      TGNetwork.CHANNEL.sendToServer(new PacketMusicAction(PacketMusicAction.ACTION_NEXT, -1, TGPlayer.speakerPos));
                   }
                   if (TGKeyBindings.keyPrev != null && TGKeyBindings.keyPrev.consumeClick()) {
-                      TGPlayer.prev();
+                      TGNetwork.CHANNEL.sendToServer(new PacketMusicAction(PacketMusicAction.ACTION_PREV, -1, TGPlayer.speakerPos));
                   }
               }
           }
@@ -808,17 +1228,22 @@ jobs:
           import com.tgmusic.TGConfig;
           import com.tgmusic.TGPlayer;
           import com.tgmusic.TGTrack;
+          import com.tgmusic.network.PacketMusicAction;
+          import com.tgmusic.network.TGNetwork;
           import net.minecraft.client.gui.GuiGraphics;
           import net.minecraft.client.gui.components.Button;
           import net.minecraft.client.gui.screens.Screen;
+          import net.minecraft.core.BlockPos;
           import net.minecraft.network.chat.Component;
 
           public class TGMusicScreen extends Screen {
+              private final BlockPos targetSpeakerPos;
               private int page = 0;
               private static final int TRACKS_PER_PAGE = 5;
 
-              public TGMusicScreen() {
+              public TGMusicScreen(BlockPos speakerPos) {
                   super(Component.literal("Telegram Music Player"));
+                  this.targetSpeakerPos = speakerPos;
               }
 
               @Override
@@ -826,21 +1251,28 @@ jobs:
                   this.clearWidgets();
                   int midX = this.width / 2;
 
-                  this.addRenderableWidget(Button.builder(Component.literal("⏮"), b -> TGPlayer.prev())
-                          .bounds(midX - 90, 48, 25, 20).build());
+                  // Playback controls (synchronized via server packets!)
+                  this.addRenderableWidget(Button.builder(Component.literal("⏮"), b -> {
+                      TGNetwork.CHANNEL.sendToServer(new PacketMusicAction(PacketMusicAction.ACTION_PREV, -1, targetSpeakerPos));
+                  }).bounds(midX - 90, 48, 25, 20).build());
 
                   this.addRenderableWidget(Button.builder(Component.literal(TGPlayer.isPlaying && !TGPlayer.isPaused ? "⏸" : "▶"), b -> {
-                      TGPlayer.togglePause();
+                      if (!TGPlayer.isPlaying && !TGApi.activePlaylist.isEmpty()) {
+                          TGNetwork.CHANNEL.sendToServer(new PacketMusicAction(PacketMusicAction.ACTION_PLAY, 0, targetSpeakerPos));
+                      } else {
+                          TGNetwork.CHANNEL.sendToServer(new PacketMusicAction(PacketMusicAction.ACTION_PAUSE, -1, targetSpeakerPos));
+                      }
                       this.init();
                   }).bounds(midX - 60, 48, 35, 20).build());
 
                   this.addRenderableWidget(Button.builder(Component.literal("⏹"), b -> {
-                      TGPlayer.stopCurrent();
+                      TGNetwork.CHANNEL.sendToServer(new PacketMusicAction(PacketMusicAction.ACTION_STOP, -1, targetSpeakerPos));
                       this.init();
                   }).bounds(midX - 20, 48, 25, 20).build());
 
-                  this.addRenderableWidget(Button.builder(Component.literal("⏭"), b -> TGPlayer.next())
-                          .bounds(midX + 10, 48, 25, 20).build());
+                  this.addRenderableWidget(Button.builder(Component.literal("⏭"), b -> {
+                      TGNetwork.CHANNEL.sendToServer(new PacketMusicAction(PacketMusicAction.ACTION_NEXT, -1, targetSpeakerPos));
+                  }).bounds(midX + 10, 48, 25, 20).build());
 
                   this.addRenderableWidget(Button.builder(Component.literal(TGConfig.repeatTrack ? "🔁 Вкл" : "🔁 Выкл"), b -> {
                       TGConfig.repeatTrack = !TGConfig.repeatTrack;
@@ -848,6 +1280,7 @@ jobs:
                       this.init();
                   }).bounds(midX + 40, 48, 55, 20).build());
 
+                  // Track list
                   int startIdx = page * TRACKS_PER_PAGE;
                   int y = 78;
 
@@ -860,7 +1293,7 @@ jobs:
 
                           String btnText = (isCurrent ? "§a▶ " : "§f") + trimString(track.getDisplayName(), 36);
                           this.addRenderableWidget(Button.builder(Component.literal(btnText), b -> {
-                              TGPlayer.playTrack(idx);
+                              TGNetwork.CHANNEL.sendToServer(new PacketMusicAction(PacketMusicAction.ACTION_PLAY, idx, targetSpeakerPos));
                               this.init();
                           }).bounds(midX - 140, y, 240, 20).build());
 
@@ -870,6 +1303,7 @@ jobs:
                       y += 24;
                   }
 
+                  // Page controls
                   this.addRenderableWidget(Button.builder(Component.literal("◀ Назад"), b -> {
                       if (page > 0) { page--; this.init(); }
                   }).bounds(midX - 140, 202, 65, 20).build());
@@ -882,6 +1316,7 @@ jobs:
                       if ((page + 1) * TRACKS_PER_PAGE < TGApi.activePlaylist.size()) { page++; this.init(); }
                   }).bounds(midX - 5, 202, 65, 20).build());
 
+                  // Bottom buttons
                   this.addRenderableWidget(Button.builder(Component.literal("🔄 Обновить"), b -> {
                       TGApi.refreshTracksAsync(status -> this.minecraft.execute(this::init));
                   }).bounds(midX + 65, 202, 80, 20).build());
@@ -899,10 +1334,16 @@ jobs:
                   this.renderBackground(g);
                   int midX = this.width / 2;
 
-                  g.drawCenteredString(this.font, "§6§lTelegram Music Player", midX, 12, 0xFFFFFF);
+                  if (targetSpeakerPos != null) {
+                      g.drawCenteredString(this.font, "§6§lМузыкальная колонка §7[" + targetSpeakerPos.getX() + ", " + targetSpeakerPos.getY() + ", " + targetSpeakerPos.getZ() + "]", midX, 10, 0xFFFFFF);
+                      g.drawCenteredString(this.font, "§eРадиус звучания дома: 36 блоков §7(3D звук)", midX, 22, 0xDDDDDD);
+                  } else {
+                      g.drawCenteredString(this.font, "§6§lTelegram Music Player §7(Наушники / Общий эфир)", midX, 10, 0xFFFFFF);
+                      g.drawCenteredString(this.font, "§bСлышно везде. Управлять может каждый!", midX, 22, 0xDDDDDD);
+                  }
 
                   String nowText = "§7Сейчас играет: §f" + (TGPlayer.currentTrack != null ? TGPlayer.currentTrack.getDisplayName() : "Ничего");
-                  g.drawCenteredString(this.font, trimString(nowText, 50), midX, 28, 0xAAAAAA);
+                  g.drawCenteredString(this.font, trimString(nowText, 52), midX, 34, 0xAAAAAA);
 
                   int volPercent = Math.round(TGConfig.volume * 100f);
                   g.drawString(this.font, "§fГромкость: §a" + volPercent + "% §7(= / -)", midX - 140, 38, 0xFFFFFF);
@@ -989,7 +1430,7 @@ jobs:
                   g.drawString(this.font, "§fТокен Telegram-бота (от @BotFather):", midX - 140, 38, 0xDDDDDD);
                   g.drawString(this.font, "§fФильтр пользователя (никнейм / ID или * для всех):", midX - 140, 83, 0xDDDDDD);
 
-                  g.drawString(this.font, "§7* — брать треки от всех. Или укажите @username девушки.", midX - 140, 120, 0x888888);
+                  g.drawString(this.font, "§7* — брать треки от всех. Или укажите никнейм/ID.", midX - 140, 120, 0x888888);
 
                   if (!statusMessage.isEmpty()) {
                       g.drawCenteredString(this.font, statusMessage, midX, 205, 0xFFFFFF);
@@ -1013,6 +1454,6 @@ jobs:
       - name: Upload Mod Jar
         uses: actions/upload-artifact@v4
         with:
-          name: TGMusic-1.0.2-Forge-1.20.1
+          name: TGMusic-1.1.0-Forge-1.20.1
           path: build/libs/TGMusic-*.jar
           retention-days: 14

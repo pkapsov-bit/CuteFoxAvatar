@@ -1,1601 +1,941 @@
-name: BiggerChests 108 Slots Forge
+name: Build TGMusic Forge 1.20.1 Mod
 
 on:
   push:
-    branches:
-      - main
-      - master
+    branches: [ "main", "master" ]
   workflow_dispatch:
-
-permissions:
-  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    env:
+      MOD_VERSION: '1.0.0'
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
           java-version: '17'
+          distribution: 'temurin'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.8'
 
-      - name: Generate complete Forge project
+      - name: Generate Project Files
         run: |
-          mkdir -p BiggerChests
-          cd BiggerChests
-
-          mkdir -p src/main/java/ru/biggerchests
+          mkdir -p src/main/java/com/tgmusic/client/gui
           mkdir -p src/main/resources/META-INF
+          mkdir -p src/main/resources/assets/tgmusic/lang
 
-          cat > settings.gradle <<'EOF'
+          cat << 'EOF' > settings.gradle
           pluginManagement {
               repositories {
                   gradlePluginPortal()
-
-                  maven {
-                      name = 'MinecraftForge'
-                      url = 'https://maven.minecraftforge.net/'
-                  }
-
-                  mavenCentral()
+                  maven { url = 'https://maven.minecraftforge.net/' }
               }
           }
-
-          rootProject.name = 'BiggerChests'
+          rootProject.name = 'TGMusic'
           EOF
 
-          cat > gradle.properties <<'EOF'
-          org.gradle.jvmargs=-Xmx4G
+          cat << 'EOF' > gradle.properties
+          org.gradle.jvmargs=-Xmx3G
           org.gradle.daemon=false
-          org.gradle.parallel=false
-          org.gradle.workers.max=2
+          minecraft_version=1.20.1
+          forge_version=47.2.0
           EOF
 
-          cat > build.gradle <<'EOF'
+          cat << 'EOF' > build.gradle
           plugins {
-              id 'java'
+              id 'eclipse'
+              id 'idea'
               id 'net.minecraftforge.gradle' version '[6.0,6.2)'
           }
 
-          group = 'ru.biggerchests'
-          version = '2.0.0'
+          version = '1.0.0'
+          group = 'com.tgmusic'
+          archivesBaseName = 'TGMusic-1.20.1'
 
-          base {
-              archivesName = 'BiggerChests-1.20.1-Forge'
-          }
-
-          java {
-              toolchain {
-                  languageVersion = JavaLanguageVersion.of(17)
-              }
-          }
+          java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
           minecraft {
               mappings channel: 'official', version: '1.20.1'
+              copyIdeResources = true
           }
 
           repositories {
               mavenCentral()
+              maven { url = 'https://maven.minecraftforge.net/' }
+          }
 
-              maven {
-                  url = 'https://maven.minecraftforge.net/'
-              }
+          configurations {
+              shade
+              implementation.extendsFrom shade
           }
 
           dependencies {
               minecraft 'net.minecraftforge:forge:1.20.1-47.2.0'
+              shade 'javazoom:jlayer:1.0.1'
           }
 
-          tasks.withType(JavaCompile).configureEach {
-              options.encoding = 'UTF-8'
-          }
-
-          jar {
+          tasks.named('jar', Jar).configure {
+              from {
+                  configurations.shade.collect { it.isDirectory() ? it : zipTree(it) }
+              }
+              duplicatesStrategy = DuplicatesStrategy.EXCLUDE
               manifest {
                   attributes([
-                      'Specification-Title': 'BiggerChests',
-                      'Specification-Version': '2',
-                      'Implementation-Title': 'BiggerChests',
-                      'Implementation-Version': project.version
+                      "Specification-Title"     : "tgmusic",
+                      "Specification-Vendor"    : "FamilyLife",
+                      "Specification-Version"   : "1",
+                      "Implementation-Title"    : project.name,
+                      "Implementation-Version"  : project.version,
+                      "Implementation-Vendor"   : "FamilyLife",
+                      "Implementation-Timestamp": new Date().format("yyyy-MM-dd'T'HH:mm:ssZ")
                   ])
               }
-
-              finalizedBy 'reobfJar'
           }
           EOF
 
-          cat > src/main/resources/META-INF/mods.toml <<'EOF'
+          cat << 'EOF' > src/main/resources/pack.mcmeta
+          {
+              "pack": {
+                  "description": "TGMusic Resources",
+                  "pack_format": 15
+              }
+          }
+          EOF
+
+          cat << 'EOF' > src/main/resources/META-INF/mods.toml
           modLoader="javafml"
           loaderVersion="[47,)"
           license="MIT"
 
           [[mods]]
-          modId="biggerchests"
-          version="2.0.0"
-          displayName="Bigger Chests 108 Slots"
-          authors="BiggerChests"
-          description='''
-          Расширенные существующие сундуки.
-          Обычный сундук: 54 слота.
-          Двойной сундук: 108 слотов.
-          Эндер-сундук: 54 слота.
-          Все слоты доступны одновременно.
-          '''
-
-          [[dependencies.biggerchests]]
-          modId="forge"
-          mandatory=true
-          versionRange="[47.2.0,48)"
-          ordering="NONE"
-          side="BOTH"
-
-          [[dependencies.biggerchests]]
-          modId="minecraft"
-          mandatory=true
-          versionRange="[1.20.1,1.20.2)"
-          ordering="NONE"
-          side="BOTH"
+          modId="tgmusic"
+          version="1.0.0"
+          displayName="Telegram Music Player"
+          description="Слушай любую музыку из Telegram в игре с регулировкой громкости!"
+          authors="FamilyLife Team"
           EOF
 
-          cat > src/main/resources/pack.mcmeta <<'EOF'
+          cat << 'EOF' > src/main/resources/assets/tgmusic/lang/ru_ru.json
           {
-            "pack": {
-              "pack_format": 15,
-              "description": "Bigger Chests"
-            }
+              "key.categories.tgmusic": "Telegram Музыка",
+              "key.tgmusic.gui": "Открыть меню плеера",
+              "key.tgmusic.vol_up": "Громкость +",
+              "key.tgmusic.vol_down": "Громкость -",
+              "key.tgmusic.next": "Следующий трек",
+              "key.tgmusic.prev": "Предыдущий трек",
+              "key.tgmusic.play_pause": "Пауза / Плей"
           }
           EOF
 
-          cat > src/main/java/ru/biggerchests/BiggerChests.java <<'EOF'
-          package ru.biggerchests;
+          cat << 'EOF' > src/main/java/com/tgmusic/TGMusicMod.java
+          package com.tgmusic;
 
-          import net.minecraft.world.inventory.MenuType;
-
+          import com.tgmusic.client.TGClientEvents;
+          import com.tgmusic.client.TGKeyBindings;
+          import net.minecraftforge.api.distmarker.Dist;
           import net.minecraftforge.common.MinecraftForge;
-          import net.minecraftforge.common.extensions.IForgeMenuType;
-
-          import net.minecraftforge.eventbus.api.IEventBus;
-
+          import net.minecraftforge.fml.DistExecutor;
           import net.minecraftforge.fml.common.Mod;
+          import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
           import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 
-          import net.minecraftforge.registries.DeferredRegister;
-          import net.minecraftforge.registries.ForgeRegistries;
-          import net.minecraftforge.registries.RegistryObject;
-
-          @Mod(BiggerChests.MOD_ID)
-          public class BiggerChests {
-
-              public static final String MOD_ID =
-                  "biggerchests";
-
-              public static final DeferredRegister<MenuType<?>>
-                  MENUS = DeferredRegister.create(
-                      ForgeRegistries.MENU_TYPES,
-                      MOD_ID
-                  );
-
-              public static final RegistryObject<MenuType<BigChestMenu>>
-                  BIG_CHEST = MENUS.register(
-                      "big_chest",
-                      () -> IForgeMenuType.create(
-                          BigChestMenu::new
-                      )
-                  );
-
-              public BiggerChests() {
-
-                  IEventBus bus = FMLJavaModLoadingContext
-                      .get()
-                      .getModEventBus();
-
-                  MENUS.register(bus);
-
-                  MinecraftForge.EVENT_BUS.register(
-                      new ChestEvents()
-                  );
-              }
-          }
-          EOF
-
-          cat > src/main/java/ru/biggerchests/BigChestMenu.java <<'EOF'
-          package ru.biggerchests;
-
-          import net.minecraft.network.FriendlyByteBuf;
-
-          import net.minecraft.world.Container;
-          import net.minecraft.world.SimpleContainer;
-
-          import net.minecraft.world.entity.player.Inventory;
-          import net.minecraft.world.entity.player.Player;
-
-          import net.minecraft.world.inventory.AbstractContainerMenu;
-          import net.minecraft.world.inventory.Slot;
-
-          import net.minecraft.world.item.ItemStack;
-
-          public class BigChestMenu
-              extends AbstractContainerMenu {
-
-              public static final int CHEST_SIZE = 108;
-
-              public static final int COLUMNS = 18;
-
-              public static final int ROWS = 6;
-
-              public static final int SLOT_STEP = 17;
-
-              public static final int FIRST_X = 7;
-
-              public static final int FIRST_Y = 18;
-
-              public static final int PLAYER_X = 79;
-
-              public static final int PLAYER_Y = 140;
-
-              public static final int HOTBAR_Y = 198;
-
-              private final Container container;
-
-              public BigChestMenu(
-                  int id,
-                  Inventory inventory,
-                  FriendlyByteBuf buffer
-              ) {
-
-                  this(
-                      id,
-                      inventory,
-                      new SimpleContainer(CHEST_SIZE)
-                  );
-              }
-
-              public BigChestMenu(
-                  int id,
-                  Inventory inventory,
-                  Container container
-              ) {
-
-                  super(
-                      BiggerChests.BIG_CHEST.get(),
-                      id
-                  );
-
-                  checkContainerSize(
-                      container,
-                      CHEST_SIZE
-                  );
-
-                  this.container = container;
-
-                  container.startOpen(
-                      inventory.player
-                  );
-
-                  for (int row = 0; row < ROWS; row++) {
-
-                      for (int col = 0;
-                           col < COLUMNS;
-                           col++) {
-
-                          int index;
-
-                          if (col < 9) {
-
-                              index =
-                                  row * 9 + col;
-
-                          } else {
-
-                              index =
-                                  54 + row * 9 + col - 9;
-                          }
-
-                          this.addSlot(
-                              new Slot(
-                                  container,
-                                  index,
-                                  FIRST_X + col * SLOT_STEP,
-                                  FIRST_Y + row * 18
-                              )
-                          );
-                      }
-                  }
-
-                  for (int row = 0; row < 3; row++) {
-
-                      for (int col = 0; col < 9; col++) {
-
-                          this.addSlot(
-                              new Slot(
-                                  inventory,
-                                  9 + row * 9 + col,
-                                  PLAYER_X + col * 18,
-                                  PLAYER_Y + row * 18
-                              )
-                          );
-                      }
-                  }
-
-                  for (int col = 0; col < 9; col++) {
-
-                      this.addSlot(
-                          new Slot(
-                              inventory,
-                              col,
-                              PLAYER_X + col * 18,
-                              HOTBAR_Y
-                          )
-                      );
-                  }
-              }
-
-              @Override
-              public boolean stillValid(Player player) {
-
-                  return container.stillValid(player);
-              }
-
-              @Override
-              public ItemStack quickMoveStack(
-                  Player player,
-                  int index
-              ) {
-
-                  if (index < 0 ||
-                      index >= this.slots.size()) {
-
-                      return ItemStack.EMPTY;
-                  }
-
-                  Slot slot = this.slots.get(index);
-
-                  if (!slot.hasItem()) {
-                      return ItemStack.EMPTY;
-                  }
-
-                  ItemStack stack = slot.getItem();
-
-                  ItemStack original = stack.copy();
-
-                  if (index < CHEST_SIZE) {
-
-                      if (!this.moveItemStackTo(
-                          stack,
-                          CHEST_SIZE,
-                          this.slots.size(),
-                          true
-                      )) {
-
-                          return ItemStack.EMPTY;
-                      }
-
-                  } else {
-
-                      if (!this.moveItemStackTo(
-                          stack,
-                          0,
-                          CHEST_SIZE,
-                          false
-                      )) {
-
-                          return ItemStack.EMPTY;
-                      }
-                  }
-
-                  if (stack.isEmpty()) {
-
-                      slot.set(ItemStack.EMPTY);
-
-                  } else {
-
-                      slot.setChanged();
-                  }
-
-                  if (stack.getCount() ==
-                      original.getCount()) {
-
-                      return ItemStack.EMPTY;
-                  }
-
-                  slot.onTake(player, stack);
-
-                  return original;
-              }
-
-              @Override
-              public void removed(Player player) {
-
-                  super.removed(player);
-
-                  container.stopOpen(player);
-              }
-          }
-          EOF
-
-          cat > src/main/java/ru/biggerchests/ClientSetup.java <<'EOF'
-          package ru.biggerchests;
-
-          import net.minecraft.client.gui.screens.MenuScreens;
-
-          import net.minecraftforge.api.distmarker.Dist;
-
-          import net.minecraftforge.eventbus.api.SubscribeEvent;
-
-          import net.minecraftforge.fml.common.Mod;
-
-          import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
-
-          @Mod.EventBusSubscriber(
-              modid = BiggerChests.MOD_ID,
-              bus = Mod.EventBusSubscriber.Bus.MOD,
-              value = Dist.CLIENT
-          )
-          public class ClientSetup {
-
-              @SubscribeEvent
-              public static void clientSetup(
-                  FMLClientSetupEvent event
-              ) {
-
-                  event.enqueueWork(() -> {
-
-                      MenuScreens.register(
-                          BiggerChests.BIG_CHEST.get(),
-                          BigChestScreen::new
-                      );
+          @Mod(TGMusicMod.MODID)
+          public class TGMusicMod {
+              public static final String MODID = "tgmusic";
+
+              public TGMusicMod() {
+                  DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> {
+                      FMLJavaModLoadingContext.get().getModEventBus().addListener(this::clientSetup);
+                      FMLJavaModLoadingContext.get().getModEventBus().addListener(TGKeyBindings::registerKeys);
+                      MinecraftForge.EVENT_BUS.register(new TGClientEvents());
                   });
               }
-          }
-          EOF
 
-          cat > src/main/java/ru/biggerchests/BigChestScreen.java <<'EOF'
-          package ru.biggerchests;
-
-          import net.minecraft.client.gui.GuiGraphics;
-
-          import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-
-          import net.minecraft.network.chat.Component;
-
-          import net.minecraft.world.entity.player.Inventory;
-
-          import net.minecraft.world.inventory.Slot;
-
-          public class BigChestScreen
-              extends AbstractContainerScreen<BigChestMenu> {
-
-              public BigChestScreen(
-                  BigChestMenu menu,
-                  Inventory inventory,
-                  Component title
-              ) {
-
-                  super(
-                      menu,
-                      inventory,
-                      title
-                  );
-
-                  this.imageWidth = 319;
-                  this.imageHeight = 222;
-
-                  this.titleLabelX = 8;
-                  this.titleLabelY = 6;
-
-                  this.inventoryLabelX =
-                      BigChestMenu.PLAYER_X;
-
-                  this.inventoryLabelY = 128;
-              }
-
-              @Override
-              public void render(
-                  GuiGraphics graphics,
-                  int mouseX,
-                  int mouseY,
-                  float partialTick
-              ) {
-
-                  this.renderBackground(graphics);
-
-                  super.render(
-                      graphics,
-                      mouseX,
-                      mouseY,
-                      partialTick
-                  );
-
-                  this.renderTooltip(
-                      graphics,
-                      mouseX,
-                      mouseY
-                  );
-              }
-
-              @Override
-              protected void renderBg(
-                  GuiGraphics graphics,
-                  float partialTick,
-                  int mouseX,
-                  int mouseY
-              ) {
-
-                  int x = this.leftPos;
-                  int y = this.topPos;
-
-                  drawPanel(
-                      graphics,
-                      x,
-                      y,
-                      imageWidth,
-                      imageHeight
-                  );
-
-                  for (Slot slot : this.menu.slots) {
-
-                      drawSlotBackground(
-                          graphics,
-                          x + slot.x,
-                          y + slot.y
-                      );
+              private void clientSetup(final FMLClientSetupEvent event) {
+                  TGConfig.load();
+                  TGPlayer.init();
+                  if (!TGConfig.botToken.isEmpty()) {
+                      TGApi.refreshTracksAsync(null);
                   }
               }
-
-              private void drawPanel(
-                  GuiGraphics graphics,
-                  int x,
-                  int y,
-                  int width,
-                  int height
-              ) {
-
-                  graphics.fill(
-                      x + 2,
-                      y,
-                      x + width - 2,
-                      y + height,
-                      0xFF000000
-                  );
-
-                  graphics.fill(
-                      x,
-                      y + 2,
-                      x + width,
-                      y + height - 2,
-                      0xFF000000
-                  );
-
-                  graphics.fill(
-                      x + 1,
-                      y + 1,
-                      x + width - 1,
-                      y + height - 1,
-                      0xFF555555
-                  );
-
-                  graphics.fill(
-                      x + 1,
-                      y + 1,
-                      x + width - 3,
-                      y + height - 3,
-                      0xFFFFFFFF
-                  );
-
-                  graphics.fill(
-                      x + 3,
-                      y + 3,
-                      x + width - 3,
-                      y + height - 3,
-                      0xFFC6C6C6
-                  );
-              }
-
-              private void drawSlotBackground(
-                  GuiGraphics graphics,
-                  int x,
-                  int y
-              ) {
-
-                  graphics.fill(
-                      x - 1,
-                      y - 1,
-                      x + 17,
-                      y + 17,
-                      0xFFFFFFFF
-                  );
-
-                  graphics.fill(
-                      x - 1,
-                      y - 1,
-                      x + 16,
-                      y + 16,
-                      0xFF373737
-                  );
-
-                  graphics.fill(
-                      x,
-                      y,
-                      x + 16,
-                      y + 16,
-                      0xFF8B8B8B
-                  );
-              }
-
-              @Override
-              protected void renderLabels(
-                  GuiGraphics graphics,
-                  int mouseX,
-                  int mouseY
-              ) {
-
-                  graphics.drawString(
-                      this.font,
-                      this.title,
-                      this.titleLabelX,
-                      this.titleLabelY,
-                      0x404040,
-                      false
-                  );
-
-                  graphics.drawString(
-                      this.font,
-                      this.playerInventoryTitle,
-                      this.inventoryLabelX,
-                      this.inventoryLabelY,
-                      0x404040,
-                      false
-                  );
-              }
           }
           EOF
 
-          cat > src/main/java/ru/biggerchests/ExtraStorage.java <<'EOF'
-          package ru.biggerchests;
+          cat << 'EOF' > src/main/java/com/tgmusic/TGConfig.java
+          package com.tgmusic;
 
-          import java.lang.ref.WeakReference;
+          import com.google.gson.Gson;
+          import com.google.gson.GsonBuilder;
+          import com.google.gson.JsonObject;
+          import com.google.gson.JsonParser;
+          import net.minecraft.client.Minecraft;
 
-          import net.minecraft.core.NonNullList;
+          import java.io.File;
+          import java.io.FileReader;
+          import java.io.FileWriter;
 
-          import net.minecraft.nbt.CompoundTag;
+          public class TGConfig {
+              private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+              private static File configFile;
 
-          import net.minecraft.world.ContainerHelper;
-          import net.minecraft.world.SimpleContainer;
+              public static String botToken = "";
+              public static String targetUser = "*"; // "*" means any user, or "@username" / "username" / "ID"
+              public static float volume = 0.70f;
+              public static boolean repeatTrack = false;
 
-          import net.minecraft.world.entity.player.Player;
+              public static void load() {
+                  try {
+                      File dir = new File(Minecraft.getInstance().gameDirectory, "config");
+                      if (!dir.exists()) dir.mkdirs();
+                      configFile = new File(dir, "tgmusic.json");
 
-          import net.minecraft.world.item.ItemStack;
-
-          import net.minecraft.world.level.block.entity.ChestBlockEntity;
-
-          public class ExtraStorage extends SimpleContainer {
-
-              public static final int SIZE = 27;
-
-              public static final String KEY =
-                  "BiggerChestsExtraInventory";
-
-              private final WeakReference<ChestBlockEntity>
-                  owner;
-
-              private boolean loading = true;
-
-              public ExtraStorage(
-                  ChestBlockEntity chest
-              ) {
-
-                  super(SIZE);
-
-                  this.owner =
-                      new WeakReference<>(chest);
-
-                  CompoundTag data =
-                      chest.getPersistentData();
-
-                  if (data.contains(KEY, 10)) {
-
-                      NonNullList<ItemStack> items =
-                          NonNullList.withSize(
-                              SIZE,
-                              ItemStack.EMPTY
-                          );
-
-                      ContainerHelper.loadAllItems(
-                          data.getCompound(KEY),
-                          items
-                      );
-
-                      for (int i = 0; i < SIZE; i++) {
-
-                          super.setItem(
-                              i,
-                              items.get(i)
-                          );
+                      if (configFile.exists()) {
+                          try (FileReader reader = new FileReader(configFile)) {
+                              JsonObject obj = JsonParser.parseReader(reader).getAsJsonObject();
+                              if (obj.has("botToken")) botToken = obj.get("botToken").getAsString();
+                              if (obj.has("targetUser")) targetUser = obj.get("targetUser").getAsString();
+                              if (obj.has("volume")) volume = obj.get("volume").getAsFloat();
+                              if (obj.has("repeatTrack")) repeatTrack = obj.get("repeatTrack").getAsBoolean();
+                          }
+                      } else {
+                          save();
                       }
-                  }
-
-                  loading = false;
-              }
-
-              @Override
-              public void setChanged() {
-
-                  super.setChanged();
-
-                  if (!loading) {
-                      save();
+                  } catch (Exception e) {
+                      e.printStackTrace();
                   }
               }
 
-              public void save() {
+              public static void save() {
+                  try {
+                      if (configFile == null) {
+                          File dir = new File(Minecraft.getInstance().gameDirectory, "config");
+                          if (!dir.exists()) dir.mkdirs();
+                          configFile = new File(dir, "tgmusic.json");
+                      }
+                      JsonObject obj = new JsonObject();
+                      obj.addProperty("botToken", botToken);
+                      obj.addProperty("targetUser", targetUser);
+                      obj.addProperty("volume", volume);
+                      obj.addProperty("repeatTrack", repeatTrack);
 
-                  ChestBlockEntity chest =
-                      owner.get();
+                      try (FileWriter writer = new FileWriter(configFile)) {
+                          GSON.toJson(obj, writer);
+                      }
+                  } catch (Exception e) {
+                      e.printStackTrace();
+                  }
+              }
+          }
+          EOF
 
-                  if (chest == null ||
-                      chest.isRemoved()) {
+          cat << 'EOF' > src/main/java/com/tgmusic/TGTrack.java
+          package com.tgmusic;
 
+          public class TGTrack {
+              public final String fileId;
+              public final String title;
+              public final String performer;
+              public final int duration;
+              public final String senderName;
+              public final String senderUsername;
+              public final long senderId;
+
+              public TGTrack(String fileId, String title, String performer, int duration, String senderName, String senderUsername, long senderId) {
+                  this.fileId = fileId;
+                  this.title = (title == null || title.isBlank()) ? "Аудиозапись" : title;
+                  this.performer = (performer == null || performer.isBlank()) ? "Неизвестный автор" : performer;
+                  this.duration = duration;
+                  this.senderName = (senderName == null || senderName.isBlank()) ? "Аноним" : senderName;
+                  this.senderUsername = senderUsername == null ? "" : senderUsername;
+                  this.senderId = senderId;
+              }
+
+              public String getDisplayName() {
+                  return performer + " - " + title;
+              }
+
+              public String getFormattedDuration() {
+                  if (duration <= 0) return "--:--";
+                  int m = duration / 60;
+                  int s = duration % 60;
+                  return String.format("%02d:%02d", m, s);
+              }
+          }
+          EOF
+
+          cat << 'EOF' > src/main/java/com/tgmusic/TGApi.java
+          package com.tgmusic;
+
+          import com.google.gson.JsonArray;
+          import com.google.gson.JsonElement;
+          import com.google.gson.JsonObject;
+          import com.google.gson.JsonParser;
+          import net.minecraft.client.Minecraft;
+
+          import java.io.File;
+          import java.io.InputStream;
+          import java.net.URI;
+          import java.net.http.HttpClient;
+          import java.net.http.HttpRequest;
+          import java.net.http.HttpResponse;
+          import java.nio.file.Files;
+          import java.nio.file.StandardCopyOption;
+          import java.time.Duration;
+          import java.util.ArrayList;
+          import java.util.Collections;
+          import java.util.List;
+          import java.util.concurrent.CompletableFuture;
+          import java.util.function.Consumer;
+
+          public class TGApi {
+              private static final HttpClient client = HttpClient.newBuilder()
+                      .connectTimeout(Duration.ofSeconds(10))
+                      .build();
+
+              public static final List<TGTrack> trackList = Collections.synchronizedList(new ArrayList<>());
+              public static String lastStatus = "Готов к работе";
+              public static boolean isRefreshing = false;
+
+              public static void refreshTracksAsync(Consumer<String> callback) {
+                  if (TGConfig.botToken.isBlank()) {
+                      lastStatus = "Укажите токен бота в настройках!";
+                      if (callback != null) callback.accept(lastStatus);
                       return;
                   }
 
-                  NonNullList<ItemStack> items =
-                      NonNullList.withSize(
-                          SIZE,
-                          ItemStack.EMPTY
-                      );
+                  isRefreshing = true;
+                  lastStatus = "Загрузка обновлений Telegram...";
 
-                  for (int i = 0; i < SIZE; i++) {
+                  CompletableFuture.runAsync(() -> {
+                      try {
+                          String url = "https://api.telegram.org/bot" + TGConfig.botToken.trim() + "/getUpdates?limit=100";
+                          HttpRequest request = HttpRequest.newBuilder().uri(URI.create(url)).GET().build();
+                          HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
 
-                      items.set(
-                          i,
-                          getItem(i)
-                      );
-                  }
+                          if (response.statusCode() != 200) {
+                              lastStatus = "Ошибка Telegram API: код " + response.statusCode();
+                              isRefreshing = false;
+                              if (callback != null) callback.accept(lastStatus);
+                              return;
+                          }
 
-                  CompoundTag tag =
-                      new CompoundTag();
+                          JsonObject root = JsonParser.parseString(response.body()).getAsJsonObject();
+                          if (!root.get("ok").getAsBoolean()) {
+                              lastStatus = "Ошибка бота: " + root.get("description").getAsString();
+                              isRefreshing = false;
+                              if (callback != null) callback.accept(lastStatus);
+                              return;
+                          }
 
-                  ContainerHelper.saveAllItems(
-                      tag,
-                      items
-                  );
+                          JsonArray result = root.getAsJsonArray("result");
+                          List<TGTrack> fetched = new ArrayList<>();
+                          String filterUser = TGConfig.targetUser.trim().toLowerCase();
+                          if (filterUser.startsWith("@")) filterUser = filterUser.substring(1);
 
-                  chest.getPersistentData().put(
-                      KEY,
-                      tag
-                  );
+                          for (JsonElement item : result) {
+                              JsonObject update = item.getAsJsonObject();
+                              JsonObject msg = null;
+                              if (update.has("message")) msg = update.getAsJsonObject("message");
+                              else if (update.has("channel_post")) msg = update.getAsJsonObject("channel_post");
+                              if (msg == null) continue;
 
-                  chest.setChanged();
-              }
+                              JsonObject audio = null;
+                              if (msg.has("audio")) audio = msg.getAsJsonObject("audio");
+                              else if (msg.has("voice")) audio = msg.getAsJsonObject("voice");
+                              else if (msg.has("document")) {
+                                  JsonObject doc = msg.getAsJsonObject("document");
+                                  String mime = doc.has("mime_type") ? doc.get("mime_type").getAsString() : "";
+                                  String fName = doc.has("file_name") ? doc.get("file_name").getAsString().toLowerCase() : "";
+                                  if (mime.contains("audio") || fName.endsWith(".mp3") || fName.endsWith(".wav") || fName.endsWith(".ogg")) {
+                                      audio = doc;
+                                  }
+                              }
 
-              @Override
-              public boolean stillValid(
-                  Player player
-              ) {
+                              if (audio != null && audio.has("file_id")) {
+                                  String senderName = "Канал / Бот";
+                                  String senderUsername = "";
+                                  long senderId = 0;
 
-                  ChestBlockEntity chest =
-                      owner.get();
+                                  if (msg.has("from")) {
+                                      JsonObject from = msg.getAsJsonObject("from");
+                                      senderId = from.has("id") ? from.get("id").getAsLong() : 0;
+                                      senderUsername = from.has("username") ? from.get("username").getAsString() : "";
+                                      String fn = from.has("first_name") ? from.get("first_name").getAsString() : "";
+                                      String ln = from.has("last_name") ? from.get("last_name").getAsString() : "";
+                                      senderName = (fn + " " + ln).trim();
+                                  }
 
-                  return chest != null
-                      && !chest.isRemoved()
-                      && chest.getLevel() != null
-                      && chest.stillValid(player);
-              }
+                                  // Filter check: if not "*" and not matches username or ID
+                                  if (!filterUser.equals("*") && !filterUser.isEmpty()) {
+                                      boolean match = senderUsername.toLowerCase().contains(filterUser)
+                                              || senderName.toLowerCase().contains(filterUser)
+                                              || String.valueOf(senderId).equals(filterUser);
+                                      if (!match) continue;
+                                  }
 
-              @Override
-              public void stopOpen(
-                  Player player
-              ) {
+                                  String fileId = audio.get("file_id").getAsString();
+                                  String title = audio.has("title") ? audio.get("title").getAsString() : (audio.has("file_name") ? audio.get("file_name").getAsString() : "Аудиозапись");
+                                  String performer = audio.has("performer") ? audio.get("performer").getAsString() : senderName;
+                                  int duration = audio.has("duration") ? audio.get("duration").getAsInt() : 0;
 
-                  super.stopOpen(player);
+                                  fetched.add(new TGTrack(fileId, title, performer, duration, senderName, senderUsername, senderId));
+                              }
+                          }
 
-                  save();
-              }
+                          trackList.clear();
+                          // Reverse so newest tracks are on top
+                          for (int i = fetched.size() - 1; i >= 0; i--) {
+                              trackList.add(fetched.get(i));
+                          }
 
-              public ItemStack takeDrop(int slot) {
-
-                  return super.removeItemNoUpdate(
-                      slot
-                  );
-              }
-          }
-          EOF
-
-          cat > src/main/java/ru/biggerchests/EnderStorage.java <<'EOF'
-          package ru.biggerchests;
-
-          import net.minecraft.core.NonNullList;
-
-          import net.minecraft.nbt.CompoundTag;
-
-          import net.minecraft.server.level.ServerPlayer;
-
-          import net.minecraft.world.ContainerHelper;
-          import net.minecraft.world.SimpleContainer;
-
-          import net.minecraft.world.entity.player.Player;
-
-          import net.minecraft.world.item.ItemStack;
-
-          public class EnderStorage extends SimpleContainer {
-
-              private static final String KEY =
-                  "BiggerChestsExtraEnder";
-
-              private final ServerPlayer owner;
-
-              private boolean loading = true;
-
-              public EnderStorage(
-                  ServerPlayer player
-              ) {
-
-                  super(27);
-
-                  this.owner = player;
-
-                  CompoundTag persistent =
-                      player.getPersistentData();
-
-                  CompoundTag kept =
-                      persistent.getCompound(
-                          Player.PERSISTED_NBT_TAG
-                      );
-
-                  if (kept.contains(KEY, 10)) {
-
-                      NonNullList<ItemStack> items =
-                          NonNullList.withSize(
-                              27,
-                              ItemStack.EMPTY
-                          );
-
-                      ContainerHelper.loadAllItems(
-                          kept.getCompound(KEY),
-                          items
-                      );
-
-                      for (int i = 0; i < 27; i++) {
-
-                          super.setItem(
-                              i,
-                              items.get(i)
-                          );
+                          lastStatus = "Найдено треков: " + trackList.size();
+                          isRefreshing = false;
+                          if (callback != null) callback.accept(lastStatus);
+                      } catch (Exception ex) {
+                          lastStatus = "Ошибка подключения: " + ex.getMessage();
+                          isRefreshing = false;
+                          if (callback != null) callback.accept(lastStatus);
                       }
+                  });
+              }
+
+              public static File downloadTrackFile(TGTrack track) throws Exception {
+                  File cacheDir = new File(Minecraft.getInstance().gameDirectory, "tgmusic_cache");
+                  if (!cacheDir.exists()) cacheDir.mkdirs();
+                  File dest = new File(cacheDir, track.fileId.replaceAll("[^a-zA-Z0-9_-]", "") + ".mp3");
+
+                  if (dest.exists() && dest.length() > 1024) {
+                      return dest;
                   }
 
-                  loading = false;
-              }
+                  String getFileUrl = "https://api.telegram.org/bot" + TGConfig.botToken.trim() + "/getFile?file_id=" + track.fileId;
+                  HttpRequest request = HttpRequest.newBuilder().uri(URI.create(getFileUrl)).GET().build();
+                  HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
 
-              @Override
-              public void setChanged() {
-
-                  super.setChanged();
-
-                  if (!loading) {
-                      save();
-                  }
-              }
-
-              public void save() {
-
-                  CompoundTag persistent =
-                      owner.getPersistentData();
-
-                  CompoundTag kept =
-                      persistent.getCompound(
-                          Player.PERSISTED_NBT_TAG
-                      );
-
-                  NonNullList<ItemStack> items =
-                      NonNullList.withSize(
-                          27,
-                          ItemStack.EMPTY
-                      );
-
-                  for (int i = 0; i < 27; i++) {
-
-                      items.set(
-                          i,
-                          getItem(i)
-                      );
+                  JsonObject root = JsonParser.parseString(response.body()).getAsJsonObject();
+                  if (!root.get("ok").getAsBoolean()) {
+                      throw new RuntimeException("Не удалось получить файл: " + root.get("description").getAsString());
                   }
 
-                  CompoundTag inventory =
-                      new CompoundTag();
+                  String filePath = root.getAsJsonObject("result").get("file_path").getAsString();
+                  String downloadUrl = "https://api.telegram.org/file/bot" + TGConfig.botToken.trim() + "/" + filePath;
 
-                  ContainerHelper.saveAllItems(
-                      inventory,
-                      items
-                  );
+                  HttpRequest dlReq = HttpRequest.newBuilder().uri(URI.create(downloadUrl)).GET().build();
+                  HttpResponse<InputStream> dlResp = client.send(dlReq, HttpResponse.BodyHandlers.ofInputStream());
 
-                  kept.put(
-                      KEY,
-                      inventory
-                  );
-
-                  persistent.put(
-                      Player.PERSISTED_NBT_TAG,
-                      kept
-                  );
-              }
-
-              @Override
-              public boolean stillValid(
-                  Player player
-              ) {
-
-                  return player == owner;
-              }
-
-              @Override
-              public void stopOpen(
-                  Player player
-              ) {
-
-                  super.stopOpen(player);
-
-                  save();
+                  try (InputStream in = dlResp.body()) {
+                      Files.copy(in, dest.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                  }
+                  return dest;
               }
           }
           EOF
 
-          cat > src/main/java/ru/biggerchests/ChestEvents.java <<'EOF'
-          package ru.biggerchests;
+          cat << 'EOF' > src/main/java/com/tgmusic/TGPlayer.java
+          package com.tgmusic;
 
-          import java.util.ArrayList;
-          import java.util.IdentityHashMap;
-          import java.util.List;
-          import java.util.Map;
-          import java.util.WeakHashMap;
-
-          import net.minecraft.core.BlockPos;
-
+          import javazoom.jl.decoder.Bitstream;
+          import javazoom.jl.decoder.Decoder;
+          import javazoom.jl.decoder.Header;
+          import javazoom.jl.decoder.SampleBuffer;
+          import net.minecraft.client.Minecraft;
           import net.minecraft.network.chat.Component;
 
-          import net.minecraft.server.level.ServerPlayer;
+          import javax.sound.sampled.AudioFormat;
+          import javax.sound.sampled.AudioSystem;
+          import javax.sound.sampled.FloatControl;
+          import javax.sound.sampled.SourceDataLine;
+          import java.io.BufferedInputStream;
+          import java.io.File;
+          import java.io.FileInputStream;
+          import java.util.concurrent.ExecutorService;
+          import java.util.concurrent.Executors;
 
-          import net.minecraft.world.CompoundContainer;
-          import net.minecraft.world.Container;
-          import net.minecraft.world.InteractionHand;
-          import net.minecraft.world.InteractionResult;
-          import net.minecraft.world.SimpleMenuProvider;
+          public class TGPlayer {
+              private static final ExecutorService playerExecutor = Executors.newSingleThreadExecutor(r -> {
+                  Thread t = new Thread(r, "TGMusic-Audio-Thread");
+                  t.setDaemon(true);
+                  return t;
+              });
 
-          import net.minecraft.world.inventory.ChestMenu;
+              public static TGTrack currentTrack = null;
+              public static boolean isPlaying = false;
+              public static boolean isPaused = false;
+              public static int currentIndex = -1;
 
-          import net.minecraft.world.item.ItemStack;
+              private static volatile boolean stopRequested = false;
+              private static SourceDataLine activeLine = null;
 
-          import net.minecraft.world.level.Level;
+              public static void init() {
+                  // Ready
+              }
 
-          import net.minecraft.world.level.block.Block;
-          import net.minecraft.world.level.block.Blocks;
-          import net.minecraft.world.level.block.ChestBlock;
+              public static synchronized void playTrack(int index) {
+                  if (index < 0 || index >= TGApi.trackList.size()) return;
+                  currentIndex = index;
+                  TGTrack track = TGApi.trackList.get(index);
+                  currentTrack = track;
+                  stopCurrent();
 
-          import net.minecraft.world.level.block.entity.BlockEntity;
-          import net.minecraft.world.level.block.entity.ChestBlockEntity;
-          import net.minecraft.world.level.block.entity.EnderChestBlockEntity;
+                  playerExecutor.submit(() -> {
+                      try {
+                          showToast("§e[TG] Загрузка: " + track.title + "...");
+                          File file = TGApi.downloadTrackFile(track);
+                          playMp3File(file, track);
+                      } catch (Exception e) {
+                          showToast("§c[TG] Ошибка воспроизведения: " + e.getMessage());
+                          isPlaying = false;
+                          isPaused = false;
+                      }
+                  });
+              }
 
-          import net.minecraft.world.level.block.state.BlockState;
+              public static synchronized void togglePause() {
+                  if (currentTrack == null && !TGApi.trackList.isEmpty()) {
+                      playTrack(0);
+                      return;
+                  }
+                  isPaused = !isPaused;
+                  if (isPaused) {
+                      showToast("§6[TG] Музыка на паузе ⏸");
+                  } else {
+                      showToast("§a[TG] Воспроизведение ▶");
+                  }
+              }
 
-          import net.minecraft.world.level.block.state.properties.ChestType;
+              public static synchronized void next() {
+                  if (TGApi.trackList.isEmpty()) return;
+                  int nextIdx = (currentIndex + 1) % TGApi.trackList.size();
+                  playTrack(nextIdx);
+              }
 
+              public static synchronized void prev() {
+                  if (TGApi.trackList.isEmpty()) return;
+                  int prevIdx = currentIndex - 1;
+                  if (prevIdx < 0) prevIdx = TGApi.trackList.size() - 1;
+                  playTrack(prevIdx);
+              }
+
+              public static synchronized void stopCurrent() {
+                  stopRequested = true;
+                  isPlaying = false;
+                  isPaused = false;
+                  if (activeLine != null) {
+                      try {
+                          activeLine.stop();
+                          activeLine.close();
+                      } catch (Exception ignored) {}
+                  }
+              }
+
+              public static void changeVolume(float delta) {
+                  TGConfig.volume = Math.max(0.0f, Math.min(1.0f, TGConfig.volume + delta));
+                  TGConfig.save();
+                  applyVolumeToLine();
+
+                  int percent = Math.round(TGConfig.volume * 100f);
+                  int bars = (percent / 10);
+                  StringBuilder bar = new StringBuilder("§a");
+                  for (int i = 0; i < 10; i++) {
+                      if (i == bars) bar.append("§7");
+                      bar.append("█");
+                  }
+                  showToast("§fГромкость TG: " + percent + "% [" + bar + "§f]");
+              }
+
+              private static void applyVolumeToLine() {
+                  if (activeLine != null && activeLine.isOpen()) {
+                      try {
+                          if (activeLine.isControlSupported(FloatControl.Type.MASTER_GAIN)) {
+                              FloatControl gain = (FloatControl) activeLine.getControl(FloatControl.Type.MASTER_GAIN);
+                              float vol = Math.max(0.0001f, TGConfig.volume);
+                              float dB = (float) (Math.log10(vol) * 20.0f);
+                              dB = Math.max(gain.getMinimum(), Math.min(gain.getMaximum(), dB));
+                              gain.setValue(dB);
+                          }
+                      } catch (Exception ignored) {}
+                  }
+              }
+
+              private static void playMp3File(File file, TGTrack track) {
+                  stopRequested = false;
+                  isPlaying = true;
+                  isPaused = false;
+
+                  showToast("§b▶ Сейчас играет: §f" + track.getDisplayName());
+
+                  try (FileInputStream fis = new FileInputStream(file);
+                       BufferedInputStream bis = new BufferedInputStream(fis)) {
+
+                      Bitstream bitstream = new Bitstream(bis);
+                      Decoder decoder = new Decoder();
+
+                      Header header = bitstream.readFrame();
+                      if (header == null) return;
+
+                      SampleBuffer sampleBuffer = (SampleBuffer) decoder.decodeFrame(header, bitstream);
+                      AudioFormat audioFormat = new AudioFormat(sampleBuffer.getSampleFrequency(), 16, sampleBuffer.getChannelCount(), true, false);
+
+                      activeLine = AudioSystem.getSourceDataLine(audioFormat);
+                      activeLine.open(audioFormat);
+                      activeLine.start();
+                      applyVolumeToLine();
+
+                      byte[] pcm = toByteArray(sampleBuffer.getBuffer(), sampleBuffer.getBufferLength());
+                      activeLine.write(pcm, 0, pcm.length);
+                      bitstream.closeFrame();
+
+                      while (!stopRequested) {
+                          if (isPaused) {
+                              Thread.sleep(50);
+                              continue;
+                          }
+
+                          header = bitstream.readFrame();
+                          if (header == null) break;
+
+                          sampleBuffer = (SampleBuffer) decoder.decodeFrame(header, bitstream);
+                          pcm = toByteArray(sampleBuffer.getBuffer(), sampleBuffer.getBufferLength());
+                          activeLine.write(pcm, 0, pcm.length);
+                          bitstream.closeFrame();
+                      }
+
+                      if (activeLine != null) {
+                          activeLine.drain();
+                          activeLine.stop();
+                          activeLine.close();
+                      }
+
+                      if (!stopRequested && TGConfig.repeatTrack) {
+                          playTrack(currentIndex);
+                      } else if (!stopRequested && currentIndex + 1 < TGApi.trackList.size()) {
+                          next();
+                      } else {
+                          isPlaying = false;
+                      }
+
+                  } catch (Exception e) {
+                      isPlaying = false;
+                  }
+              }
+
+              private static byte[] toByteArray(short[] samples, int length) {
+                  byte[] bytes = new byte[length * 2];
+                  for (int i = 0; i < length; i++) {
+                      bytes[i * 2] = (byte) (samples[i] & 0xFF);
+                      bytes[i * 2 + 1] = (byte) ((samples[i] >> 8) & 0xFF);
+                  }
+                  return bytes;
+              }
+
+              public static void showToast(String text) {
+                  Minecraft mc = Minecraft.getInstance();
+                  if (mc.gui != null) {
+                      mc.gui.setOverlayMessage(Component.literal(text), false);
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > src/main/java/com/tgmusic/client/TGKeyBindings.java
+          package com.tgmusic.client;
+
+          import com.mojang.blaze3d.platform.InputConstants;
+          import net.minecraft.client.KeyMapping;
+          import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+          import org.lwjgl.glfw.GLFW;
+
+          public class TGKeyBindings {
+              public static final String CATEGORY = "key.categories.tgmusic";
+
+              public static KeyMapping keyOpenGui;
+              public static KeyMapping keyVolUp;
+              public static KeyMapping keyVolDown;
+              public static KeyMapping keyNext;
+              public static KeyMapping keyPrev;
+              public static KeyMapping keyPlayPause;
+
+              public static void registerKeys(RegisterKeyMappingsEvent event) {
+                  keyOpenGui = new KeyMapping("key.tgmusic.gui", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_J, CATEGORY);
+                  keyVolUp = new KeyMapping("key.tgmusic.vol_up", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_EQUAL, CATEGORY);
+                  keyVolDown = new KeyMapping("key.tgmusic.vol_down", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_MINUS, CATEGORY);
+                  keyNext = new KeyMapping("key.tgmusic.next", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_BRACKET, CATEGORY);
+                  keyPrev = new KeyMapping("key.tgmusic.prev", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_BRACKET, CATEGORY);
+                  keyPlayPause = new KeyMapping("key.tgmusic.play_pause", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, CATEGORY);
+
+                  event.register(keyOpenGui);
+                  event.register(keyVolUp);
+                  event.register(keyVolDown);
+                  event.register(keyNext);
+                  event.register(keyPrev);
+                  event.register(keyPlayPause);
+              }
+          }
+          EOF
+
+          cat << 'EOF' > src/main/java/com/tgmusic/client/TGClientEvents.java
+          package com.tgmusic.client;
+
+          import com.tgmusic.TGPlayer;
+          import com.tgmusic.client.gui.TGMusicScreen;
+          import net.minecraft.client.Minecraft;
           import net.minecraftforge.event.TickEvent;
-
-          import net.minecraftforge.event.entity.player.PlayerInteractEvent;
-
-          import net.minecraftforge.event.level.BlockEvent;
-          import net.minecraftforge.event.level.ExplosionEvent;
-
-          import net.minecraftforge.event.server.ServerStoppedEvent;
-
-          import net.minecraftforge.eventbus.api.Event;
-          import net.minecraftforge.eventbus.api.EventPriority;
           import net.minecraftforge.eventbus.api.SubscribeEvent;
 
-          import net.minecraftforge.network.NetworkHooks;
-
-          public class ChestEvents {
-
-              private final Map<ChestBlockEntity, ExtraStorage>
-                  inventories = new WeakHashMap<>();
-
-              private final Map<ChestBlockEntity, PendingDrop>
-                  drops = new IdentityHashMap<>();
-
-              private record PendingDrop(
-                  Level level,
-                  BlockPos pos,
-                  ChestBlockEntity chest,
-                  ExtraStorage storage
-              ) {}
-
-              private ExtraStorage storage(
-                  ChestBlockEntity chest
-              ) {
-
-                  return inventories.computeIfAbsent(
-                      chest,
-                      ExtraStorage::new
-                  );
-              }
-
-              private boolean vanillaChest(
-                  BlockState state
-              ) {
-
-                  return state.is(Blocks.CHEST)
-                      || state.is(Blocks.TRAPPED_CHEST);
-              }
-
-              @SubscribeEvent(
-                  priority = EventPriority.LOWEST
-              )
-              public void onInteract(
-                  PlayerInteractEvent.RightClickBlock event
-              ) {
-
-                  if (event.isCanceled()) {
-                      return;
-                  }
-
-                  if (event.getUseBlock()
-                      == Event.Result.DENY) {
-
-                      return;
-                  }
-
-                  Level level = event.getLevel();
-
-                  if (level.isClientSide) {
-                      return;
-                  }
-
-                  if (event.getHand() !=
-                      InteractionHand.MAIN_HAND) {
-
-                      return;
-                  }
-
-                  if (!(event.getEntity()
-                      instanceof ServerPlayer player)) {
-
-                      return;
-                  }
-
-                  if (player.isSpectator()) {
-                      return;
-                  }
-
-                  if (player.isShiftKeyDown()
-                      && (!player.getMainHandItem().isEmpty()
-                      || !player.getOffhandItem().isEmpty())) {
-
-                      return;
-                  }
-
-                  BlockPos pos = event.getPos();
-
-                  BlockState state =
-                      level.getBlockState(pos);
-
-                  if (state.is(Blocks.ENDER_CHEST)) {
-
-                      openEnder(
-                          event,
-                          player,
-                          level,
-                          pos
-                      );
-
-                      return;
-                  }
-
-                  if (!vanillaChest(state)) {
-                      return;
-                  }
-
-                  if (!(state.getBlock()
-                      instanceof ChestBlock block)) {
-
-                      return;
-                  }
-
-                  BlockEntity entity =
-                      level.getBlockEntity(pos);
-
-                  if (!(entity
-                      instanceof ChestBlockEntity chest)) {
-
-                      return;
-                  }
-
-                  Container original =
-                      ChestBlock.getContainer(
-                          block,
-                          state,
-                          level,
-                          pos,
-                          false
-                      );
-
-                  if (original == null) {
-                      return;
-                  }
-
-                  ChestType type =
-                      state.getValue(
-                          ChestBlock.TYPE
-                      );
-
-                  if (type == ChestType.SINGLE) {
-
-                      if (!chest.canOpen(player)) {
-
-                          cancel(event);
-                          return;
-                      }
-
-                      chest.unpackLootTable(player);
-
-                      CompoundContainer combined =
-                          new CompoundContainer(
-                              chest,
-                              storage(chest)
-                          );
-
-                      Component title =
-                          chest.getDisplayName();
-
-                      cancel(event);
-
-                      player.openMenu(
-                          new SimpleMenuProvider(
-
-                              (id, inventory, user) ->
-                                  ChestMenu.sixRows(
-                                      id,
-                                      inventory,
-                                      combined
-                                  ),
-
-                              title
-                          )
-                      );
-
-                      return;
-                  }
-
-                  BlockPos otherPos =
-                      pos.relative(
-                          ChestBlock.getConnectedDirection(
-                              state
-                          )
-                      );
-
-                  BlockEntity otherEntity =
-                      level.getBlockEntity(otherPos);
-
-                  if (!(otherEntity
-                      instanceof ChestBlockEntity other)) {
-
-                      return;
-                  }
-
-                  if (original.getContainerSize() != 54) {
-                      return;
-                  }
-
-                  if (!chest.canOpen(player)
-                      || !other.canOpen(player)) {
-
-                      cancel(event);
-                      return;
-                  }
-
-                  chest.unpackLootTable(player);
-                  other.unpackLootTable(player);
-
-                  ChestBlockEntity first;
-                  ChestBlockEntity second;
-
-                  if (type == ChestType.RIGHT) {
-
-                      first = chest;
-                      second = other;
-
-                  } else {
-
-                      first = other;
-                      second = chest;
-                  }
-
-                  CompoundContainer additional =
-                      new CompoundContainer(
-                          storage(first),
-                          storage(second)
-                      );
-
-                  CompoundContainer expanded =
-                      new CompoundContainer(
-                          original,
-                          additional
-                      );
-
-                  Component title;
-
-                  if (first.hasCustomName()) {
-
-                      title = first.getDisplayName();
-
-                  } else if (second.hasCustomName()) {
-
-                      title = second.getDisplayName();
-
-                  } else {
-
-                      title = Component.translatable(
-                          "container.chestDouble"
-                      );
-                  }
-
-                  cancel(event);
-
-                  NetworkHooks.openScreen(
-                      player,
-
-                      new SimpleMenuProvider(
-
-                          (id, inventory, user) ->
-                              new BigChestMenu(
-                                  id,
-                                  inventory,
-                                  expanded
-                              ),
-
-                          title
-                      ),
-
-                      buffer -> {}
-                  );
-              }
-
-              private void cancel(
-                  PlayerInteractEvent.RightClickBlock event
-              ) {
-
-                  event.setCanceled(true);
-
-                  event.setCancellationResult(
-                      InteractionResult.SUCCESS
-                  );
-              }
-
-              private void openEnder(
-                  PlayerInteractEvent.RightClickBlock event,
-                  ServerPlayer player,
-                  Level level,
-                  BlockPos pos
-              ) {
-
-                  BlockPos above = pos.above();
-
-                  if (level.getBlockState(above)
-                      .isRedstoneConductor(
-                          level,
-                          above
-                      )) {
-
-                      return;
-                  }
-
-                  BlockEntity block =
-                      level.getBlockEntity(pos);
-
-                  if (!(block
-                      instanceof EnderChestBlockEntity chest)) {
-
-                      return;
-                  }
-
-                  player.getEnderChestInventory()
-                      .setActiveChest(chest);
-
-                  EnderStorage extra =
-                      new EnderStorage(player);
-
-                  CompoundContainer combined =
-                      new CompoundContainer(
-                          player.getEnderChestInventory(),
-                          extra
-                      );
-
-                  cancel(event);
-
-                  player.openMenu(
-                      new SimpleMenuProvider(
-
-                          (id, inventory, user) ->
-                              ChestMenu.sixRows(
-                                  id,
-                                  inventory,
-                                  combined
-                              ),
-
-                          Component.translatable(
-                              "container.enderchest"
-                          )
-                      )
-                  );
-              }
-
-              private void prepareDrop(
-                  Level level,
-                  BlockPos pos
-              ) {
-
-                  if (!vanillaChest(
-                      level.getBlockState(pos)
-                  )) {
-
-                      return;
-                  }
-
-                  BlockEntity block =
-                      level.getBlockEntity(pos);
-
-                  if (!(block
-                      instanceof ChestBlockEntity chest)) {
-
-                      return;
-                  }
-
-                  ExtraStorage extra =
-                      storage(chest);
-
-                  if (extra.isEmpty()) {
-                      return;
-                  }
-
-                  drops.putIfAbsent(
-                      chest,
-
-                      new PendingDrop(
-                          level,
-                          pos.immutable(),
-                          chest,
-                          extra
-                      )
-                  );
-              }
-
-              @SubscribeEvent(
-                  priority = EventPriority.LOWEST
-              )
-              public void onBreak(
-                  BlockEvent.BreakEvent event
-              ) {
-
-                  if (event.isCanceled()) {
-                      return;
-                  }
-
-                  if (!(event.getLevel()
-                      instanceof Level level)) {
-
-                      return;
-                  }
-
-                  if (level.isClientSide) {
-                      return;
-                  }
-
-                  prepareDrop(
-                      level,
-                      event.getPos()
-                  );
-              }
-
-              @SubscribeEvent(
-                  priority = EventPriority.LOWEST
-              )
-              public void onExplosion(
-                  ExplosionEvent.Detonate event
-              ) {
-
-                  Level level = event.getLevel();
-
-                  if (level.isClientSide) {
-                      return;
-                  }
-
-                  for (BlockPos pos :
-                      event.getAffectedBlocks()) {
-
-                      prepareDrop(
-                          level,
-                          pos
-                      );
-                  }
-              }
-
+          public class TGClientEvents {
               @SubscribeEvent
-              public void onTick(
-                  TickEvent.ServerTickEvent event
-              ) {
+              public void onClientTick(TickEvent.ClientTickEvent event) {
+                  if (event.phase != TickEvent.Phase.END) return;
+                  Minecraft mc = Minecraft.getInstance();
+                  if (mc.player == null) return;
 
-                  if (event.phase !=
-                      TickEvent.Phase.END) {
-
-                      return;
+                  if (TGKeyBindings.keyOpenGui != null && TGKeyBindings.keyOpenGui.consumeClick()) {
+                      mc.setScreen(new TGMusicScreen());
                   }
-
-                  if (drops.isEmpty()) {
-                      return;
+                  if (TGKeyBindings.keyVolUp != null && TGKeyBindings.keyVolUp.consumeClick()) {
+                      TGPlayer.changeVolume(+0.05f);
                   }
-
-                  List<PendingDrop> pending =
-                      new ArrayList<>(
-                          drops.values()
-                      );
-
-                  drops.clear();
-
-                  for (PendingDrop data : pending) {
-
-                      Level level = data.level();
-
-                      BlockPos pos = data.pos();
-
-                      ChestBlockEntity chest =
-                          data.chest();
-
-                      if (!level.hasChunkAt(pos)) {
-                          continue;
-                      }
-
-                      if (level.getBlockEntity(pos)
-                          == chest) {
-
-                          continue;
-                      }
-
-                      if (!chest.isRemoved()) {
-                          continue;
-                      }
-
-                      ExtraStorage extra =
-                          data.storage();
-
-                      for (int i = 0;
-                          i < extra.getContainerSize();
-                          i++) {
-
-                          ItemStack stack =
-                              extra.takeDrop(i);
-
-                          if (!stack.isEmpty()) {
-
-                              Block.popResource(
-                                  level,
-                                  pos,
-                                  stack
-                              );
-                          }
-                      }
-
-                      inventories.remove(chest);
+                  if (TGKeyBindings.keyVolDown != null && TGKeyBindings.keyVolDown.consumeClick()) {
+                      TGPlayer.changeVolume(-0.05f);
                   }
-              }
-
-              @SubscribeEvent
-              public void onStop(
-                  ServerStoppedEvent event
-              ) {
-
-                  inventories.clear();
-
-                  drops.clear();
+                  if (TGKeyBindings.keyPlayPause != null && TGKeyBindings.keyPlayPause.consumeClick()) {
+                      TGPlayer.togglePause();
+                  }
+                  if (TGKeyBindings.keyNext != null && TGKeyBindings.keyNext.consumeClick()) {
+                      TGPlayer.next();
+                  }
+                  if (TGKeyBindings.keyPrev != null && TGKeyBindings.keyPrev.consumeClick()) {
+                      TGPlayer.prev();
+                  }
               }
           }
           EOF
 
-      - name: Check project
+          cat << 'EOF' > src/main/java/com/tgmusic/client/gui/TGMusicScreen.java
+          package com.tgmusic.client.gui;
+
+          import com.tgmusic.TGApi;
+          import com.tgmusic.TGConfig;
+          import com.tgmusic.TGPlayer;
+          import com.tgmusic.TGTrack;
+          import net.minecraft.client.gui.GuiGraphics;
+          import net.minecraft.client.gui.components.Button;
+          import net.minecraft.client.gui.screens.Screen;
+          import net.minecraft.network.chat.Component;
+
+          public class TGMusicScreen extends Screen {
+              private int page = 0;
+              private static final int TRACKS_PER_PAGE = 5;
+
+              public TGMusicScreen() {
+                  super(Component.literal("Telegram Music Player"));
+              }
+
+              @Override
+              protected void init() {
+                  this.clearWidgets();
+                  int midX = this.width / 2;
+
+                  // Control playback buttons
+                  this.addRenderableWidget(Button.builder(Component.literal("⏮"), b -> TGPlayer.prev())
+                          .bounds(midX - 90, 48, 25, 20).build());
+
+                  this.addRenderableWidget(Button.builder(Component.literal(TGPlayer.isPlaying && !TGPlayer.isPaused ? "⏸" : "▶"), b -> {
+                      TGPlayer.togglePause();
+                      this.init();
+                  }).bounds(midX - 60, 48, 35, 20).build());
+
+                  this.addRenderableWidget(Button.builder(Component.literal("⏹"), b -> {
+                      TGPlayer.stopCurrent();
+                      this.init();
+                  }).bounds(midX - 20, 48, 25, 20).build());
+
+                  this.addRenderableWidget(Button.builder(Component.literal("⏭"), b -> TGPlayer.next())
+                          .bounds(midX + 10, 48, 25, 20).build());
+
+                  this.addRenderableWidget(Button.builder(Component.literal(TGConfig.repeatTrack ? "🔁 Вкл" : "🔁 Выкл"), b -> {
+                      TGConfig.repeatTrack = !TGConfig.repeatTrack;
+                      TGConfig.save();
+                      this.init();
+                  }).bounds(midX + 40, 48, 55, 20).build());
+
+                  // Track list entries
+                  int startIdx = page * TRACKS_PER_PAGE;
+                  int y = 78;
+
+                  for (int i = 0; i < TRACKS_PER_PAGE; i++) {
+                      int trackIndex = startIdx + i;
+                      if (trackIndex < TGApi.trackList.size()) {
+                          TGTrack track = TGApi.trackList.get(trackIndex);
+                          final int idx = trackIndex;
+                          boolean isCurrent = (TGPlayer.currentIndex == idx && TGPlayer.isPlaying);
+
+                          String btnText = (isCurrent ? "§a▶ " : "§f") + trimString(track.getDisplayName(), 36);
+                          this.addRenderableWidget(Button.builder(Component.literal(btnText), b -> {
+                              TGPlayer.playTrack(idx);
+                              this.init();
+                          }).bounds(midX - 140, y, 240, 20).build());
+
+                          this.addRenderableWidget(Button.builder(Component.literal("§7" + track.getFormattedDuration()), b -> {})
+                                  .bounds(midX + 105, y, 40, 20).build());
+                      }
+                      y += 24;
+                  }
+
+                  // Page switcher
+                  this.addRenderableWidget(Button.builder(Component.literal("◀ Назад"), b -> {
+                      if (page > 0) { page--; this.init(); }
+                  }).bounds(midX - 140, 202, 65, 20).build());
+
+                  int totalPages = Math.max(1, (int) Math.ceil((double) TGApi.trackList.size() / TRACKS_PER_PAGE));
+                  this.addRenderableWidget(Button.builder(Component.literal("Стр. " + (page + 1) + "/" + totalPages), b -> {})
+                          .bounds(midX - 70, 202, 60, 20).build());
+
+                  this.addRenderableWidget(Button.builder(Component.literal("Вперёд ▶"), b -> {
+                      if ((page + 1) * TRACKS_PER_PAGE < TGApi.trackList.size()) { page++; this.init(); }
+                  }).bounds(midX - 5, 202, 65, 20).build());
+
+                  // Bottom buttons: Refresh & Settings
+                  this.addRenderableWidget(Button.builder(Component.literal("🔄 Обновить"), b -> {
+                      TGApi.refreshTracksAsync(status -> this.minecraft.execute(this::init));
+                  }).bounds(midX + 65, 202, 80, 20).build());
+
+                  this.addRenderableWidget(Button.builder(Component.literal("⚙ Настройки"), b -> {
+                      this.minecraft.setScreen(new TGSettingsScreen(this));
+                  }).bounds(midX - 140, 226, 140, 20).build());
+
+                  this.addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> this.onClose())
+                          .bounds(midX + 5, 226, 140, 20).build());
+              }
+
+              @Override
+              public void render(GuiGraphics g, int mouseX, int mouseY, float partialTicks) {
+                  this.renderBackground(g);
+                  int midX = this.width / 2;
+
+                  g.drawCenteredString(this.font, "§6§lTelegram Music Player", midX, 12, 0xFFFFFF);
+
+                  String nowText = "§7Сейчас играет: §f" + (TGPlayer.currentTrack != null ? TGPlayer.currentTrack.getDisplayName() : "Ничего");
+                  g.drawCenteredString(this.font, trimString(nowText, 50), midX, 28, 0xAAAAAA);
+
+                  int volPercent = Math.round(TGConfig.volume * 100f);
+                  g.drawString(this.font, "§fГромкость: §a" + volPercent + "% §7(= / -)", midX - 140, 38, 0xFFFFFF);
+
+                  if (TGApi.trackList.isEmpty()) {
+                      g.drawCenteredString(this.font, "§cТреки не найдены. Отправьте MP3 в Telegram боту!", midX, 120, 0xFF5555);
+                      g.drawCenteredString(this.font, "§7Статус: " + TGApi.lastStatus, midX, 135, 0x888888);
+                  }
+
+                  super.render(g, mouseX, mouseY, partialTicks);
+              }
+
+              private String trimString(String s, int max) {
+                  if (s.length() <= max) return s;
+                  return s.substring(0, max - 3) + "...";
+              }
+
+              @Override
+              public boolean isPauseScreen() {
+                  return false;
+              }
+          }
+          EOF
+
+          cat << 'EOF' > src/main/java/com/tgmusic/client/gui/TGSettingsScreen.java
+          package com.tgmusic.client.gui;
+
+          import com.tgmusic.TGApi;
+          import com.tgmusic.TGConfig;
+          import net.minecraft.client.gui.GuiGraphics;
+          import net.minecraft.client.gui.components.Button;
+          import net.minecraft.client.gui.components.EditBox;
+          import net.minecraft.client.gui.screens.Screen;
+          import net.minecraft.network.chat.Component;
+
+          public class TGSettingsScreen extends Screen {
+              private final Screen parent;
+              private EditBox tokenField;
+              private EditBox userField;
+              private String statusMessage = "";
+
+              public TGSettingsScreen(Screen parent) {
+                  super(Component.literal("Настройки TG Музыки"));
+                  this.parent = parent;
+              }
+
+              @Override
+              protected void init() {
+                  int midX = this.width / 2;
+
+                  tokenField = new EditBox(this.font, midX - 140, 50, 280, 20, Component.literal("Токен бота"));
+                  tokenField.setMaxLength(256);
+                  tokenField.setValue(TGConfig.botToken);
+                  this.addRenderableWidget(tokenField);
+
+                  userField = new EditBox(this.font, midX - 140, 95, 280, 20, Component.literal("Пользователь"));
+                  userField.setMaxLength(128);
+                  userField.setValue(TGConfig.targetUser);
+                  this.addRenderableWidget(userField);
+
+                  this.addRenderableWidget(Button.builder(Component.literal("💾 Сохранить и проверить"), b -> {
+                      TGConfig.botToken = tokenField.getValue().trim();
+                      TGConfig.targetUser = userField.getValue().trim();
+                      if (TGConfig.targetUser.isEmpty()) TGConfig.targetUser = "*";
+                      TGConfig.save();
+
+                      statusMessage = "§eПроверка токена и треков...";
+                      TGApi.refreshTracksAsync(status -> {
+                          statusMessage = status;
+                      });
+                  }).bounds(midX - 140, 140, 280, 20).build());
+
+                  this.addRenderableWidget(Button.builder(Component.literal("◀ Назад в плеер"), b -> {
+                      this.minecraft.setScreen(parent);
+                  }).bounds(midX - 140, 170, 280, 20).build());
+              }
+
+              @Override
+              public void render(GuiGraphics g, int mouseX, int mouseY, float partialTicks) {
+                  this.renderBackground(g);
+                  int midX = this.width / 2;
+
+                  g.drawCenteredString(this.font, "§6§lНастройки Telegram Музыки", midX, 15, 0xFFFFFF);
+
+                  g.drawString(this.font, "§fТокен Telegram-бота (от @BotFather):", midX - 140, 38, 0xDDDDDD);
+                  g.drawString(this.font, "§fФильтр пользователя (никнейм / ID или * для всех):", midX - 140, 83, 0xDDDDDD);
+
+                  g.drawString(this.font, "§7Пример ника: @username или просто имя. Звёздочка * — брать от всех.", midX - 140, 120, 0x888888);
+
+                  if (!statusMessage.isEmpty()) {
+                      g.drawCenteredString(this.font, statusMessage, midX, 205, 0x55FF55);
+                  }
+
+                  super.render(g, mouseX, mouseY, partialTicks);
+              }
+
+              @Override
+              public boolean isPauseScreen() {
+                  return false;
+              }
+          }
+          EOF
+
+      - name: Build Mod with Gradle
         run: |
-          cd BiggerChests
+          chmod +x ./gradlew || true
+          gradle clean build --no-daemon --stacktrace
 
-          java -version
-
-          gradle --version
-
-          echo "Generated files:"
-
-          find src -type f
-
-      - name: Compile Forge JAR
-        run: |
-          cd BiggerChests
-
-          gradle clean build \
-            --no-daemon \
-            --stacktrace \
-            --console=plain
-
-      - name: Verify JAR
-        run: |
-          cd BiggerChests
-
-          mkdir -p ../output
-
-          JAR=$(find build/libs \
-            -maxdepth 1 \
-            -type f \
-            -name "*.jar" \
-            ! -name "*-sources.jar" \
-            ! -name "*-javadoc.jar" \
-            | head -n 1)
-
-          if [ -z "$JAR" ]; then
-            echo "JAR NOT FOUND"
-            exit 1
-          fi
-
-          jar tf "$JAR" > contents.txt
-
-          grep -q "META-INF/mods.toml" contents.txt
-
-          grep -q "ru/biggerchests/BiggerChests.class" contents.txt
-
-          grep -q "ru/biggerchests/BigChestMenu.class" contents.txt
-
-          grep -q "ru/biggerchests/BigChestScreen.class" contents.txt
-
-          grep -q "ru/biggerchests/ClientSetup.class" contents.txt
-
-          grep -q "ru/biggerchests/ExtraStorage.class" contents.txt
-
-          grep -q "ru/biggerchests/EnderStorage.class" contents.txt
-
-          grep -q "ru/biggerchests/ChestEvents.class" contents.txt
-
-          cp "$JAR" \
-            ../output/BiggerChests-108Slots-Forge-1.20.1.jar
-
-          echo "Successfully compiled!"
-
-          ls -lh ../output/
-
-      - name: Upload ready JAR
+      - name: Upload Mod Jar
         uses: actions/upload-artifact@v4
         with:
-          name: BiggerChests-108Slots
-          path: output/BiggerChests-108Slots-Forge-1.20.1.jar
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 90
-
-      - name: Build summary
-        run: |
-          echo "## ✅ BiggerChests 2.0" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Сундук | Слоты |" >> $GITHUB_STEP_SUMMARY
-          echo "|---|---|" >> $GITHUB_STEP_SUMMARY
-          echo "| Обычный | 54 |" >> $GITHUB_STEP_SUMMARY
-          echo "| Двойной | 108 |" >> $GITHUB_STEP_SUMMARY
-          echo "| Эндер | 54 |" >> $GITHUB_STEP_SUMMARY
-          echo "| Сундук-ловушка | 54 |" >> $GITHUB_STEP_SUMMARY
-          echo "| Двойная ловушка | 108 |" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "Minecraft 1.20.1 Forge" >> $GITHUB_STEP_SUMMARY
-          echo "Java 17" >> $GITHUB_STEP_SUMMARY
-          echo "Скачайте JAR из Artifacts." >> $GITHUB_STEP_SUMMARY
+          name: TGMusic-1.0.0-Forge-1.20.1
+          path: build/libs/TGMusic-*.jar
+          retention-days: 14

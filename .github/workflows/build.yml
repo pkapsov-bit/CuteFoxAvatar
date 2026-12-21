@@ -1,4 +1,4 @@
-name: Minecraft New Year Build
+name: BiggerChests 108 Slots Forge
 
 on:
   push:
@@ -13,659 +13,1589 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java 21
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '17'
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          gradle-version: '8.8'
 
-      - name: Install dependencies
+      - name: Generate complete Forge project
         run: |
-          python -m pip install --upgrade pip
-          pip install Pillow
+          mkdir -p BiggerChests
+          cd BiggerChests
 
-      - name: Generate Christmas chest textures
-        run: |
-          mkdir -p christmas/assets/minecraft/textures/entity/chest
-          mkdir -p output
+          mkdir -p src/main/java/ru/biggerchests
+          mkdir -p src/main/resources/META-INF
 
-          python <<'PY'
-          from PIL import Image, ImageDraw
-          import os
-          import random
-          import json
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  gradlePluginPortal()
 
-          ROOT = "christmas"
-          PATH = ROOT + "/assets/minecraft/textures/entity/chest"
+                  maven {
+                      name = 'MinecraftForge'
+                      url = 'https://maven.minecraftforge.net/'
+                  }
 
-          os.makedirs(PATH, exist_ok=True)
-
-          SCALE = 4
-
-          GOLD = (255, 202, 45)
-          GOLD_LIGHT = (255, 239, 136)
-          GOLD_DARK = (161, 94, 12)
-
-          WHITE = (255, 255, 255)
-          SNOW = (218, 244, 255)
-          ICE = (157, 213, 241)
-
-          THEMES = {
-              "normal": {
-                  "base": (174, 19, 32),
-                  "light": (224, 39, 48),
-                  "dark": (103, 8, 20),
-                  "trim": (17, 105, 49),
-                  "ribbon": (255, 200, 38)
-              },
-              "trapped": {
-                  "base": (125, 13, 24),
-                  "light": (202, 30, 32),
-                  "dark": (71, 5, 12),
-                  "trim": (12, 77, 38),
-                  "ribbon": (255, 119, 31)
-              },
-              "ender": {
-                  "base": (33, 23, 77),
-                  "light": (73, 43, 139),
-                  "dark": (15, 10, 44),
-                  "trim": (13, 102, 103),
-                  "ribbon": (60, 246, 210)
+                  mavenCentral()
               }
           }
 
-          def clamp(n):
-              return max(0, min(255, int(n)))
+          rootProject.name = 'BiggerChests'
+          EOF
 
-          def shade(color, value):
-              return tuple(clamp(c + value) for c in color)
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx4G
+          org.gradle.daemon=false
+          org.gradle.parallel=false
+          org.gradle.workers.max=2
+          EOF
 
-          def rect(draw, x, y, w, h, color):
-              if w <= 0 or h <= 0:
-                  return
-              draw.rectangle(
-                  (
-                      int(x * SCALE),
-                      int(y * SCALE),
-                      int((x + w) * SCALE) - 1,
-                      int((y + h) * SCALE) - 1
-                  ),
-                  fill=color
-              )
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'java'
+              id 'net.minecraftforge.gradle' version '[6.0,6.2)'
+          }
 
-          def pixel(draw, x, y, color):
-              draw.point((int(x), int(y)), fill=color)
+          group = 'ru.biggerchests'
+          version = '2.0.0'
 
-          def snowflake(draw, cx, cy, size=1):
-              pattern = [
-                  "...#...",
-                  ".#.#.#.",
-                  "..###..",
-                  "#######",
-                  "..###..",
-                  ".#.#.#.",
-                  "...#..."
-              ]
+          base {
+              archivesName = 'BiggerChests-1.20.1-Forge'
+          }
 
-              for yy, row in enumerate(pattern):
-                  for xx, char in enumerate(row):
-                      if char == "#":
-                          x = cx + (xx - 3) * size
-                          y = cy + (yy - 3) * size
-                          draw.rectangle(
-                              (x, y, x + size - 1, y + size - 1),
-                              fill=WHITE
+          java {
+              toolchain {
+                  languageVersion = JavaLanguageVersion.of(17)
+              }
+          }
+
+          minecraft {
+              mappings channel: 'official', version: '1.20.1'
+          }
+
+          repositories {
+              mavenCentral()
+
+              maven {
+                  url = 'https://maven.minecraftforge.net/'
+              }
+          }
+
+          dependencies {
+              minecraft 'net.minecraftforge:forge:1.20.1-47.2.0'
+          }
+
+          tasks.withType(JavaCompile).configureEach {
+              options.encoding = 'UTF-8'
+          }
+
+          jar {
+              manifest {
+                  attributes([
+                      'Specification-Title': 'BiggerChests',
+                      'Specification-Version': '2',
+                      'Implementation-Title': 'BiggerChests',
+                      'Implementation-Version': project.version
+                  ])
+              }
+
+              finalizedBy 'reobfJar'
+          }
+          EOF
+
+          cat > src/main/resources/META-INF/mods.toml <<'EOF'
+          modLoader="javafml"
+          loaderVersion="[47,)"
+          license="MIT"
+
+          [[mods]]
+          modId="biggerchests"
+          version="2.0.0"
+          displayName="Bigger Chests 108 Slots"
+          authors="BiggerChests"
+          description='''
+          Расширенные существующие сундуки.
+          Обычный сундук: 54 слота.
+          Двойной сундук: 108 слотов.
+          Эндер-сундук: 54 слота.
+          Все слоты доступны одновременно.
+          '''
+
+          [[dependencies.biggerchests]]
+          modId="forge"
+          mandatory=true
+          versionRange="[47.2.0,48)"
+          ordering="NONE"
+          side="BOTH"
+
+          [[dependencies.biggerchests]]
+          modId="minecraft"
+          mandatory=true
+          versionRange="[1.20.1,1.20.2)"
+          ordering="NONE"
+          side="BOTH"
+          EOF
+
+          cat > src/main/resources/pack.mcmeta <<'EOF'
+          {
+            "pack": {
+              "pack_format": 15,
+              "description": "Bigger Chests"
+            }
+          }
+          EOF
+
+          cat > src/main/java/ru/biggerchests/BiggerChests.java <<'EOF'
+          package ru.biggerchests;
+
+          import net.minecraft.world.inventory.MenuType;
+
+          import net.minecraftforge.common.MinecraftForge;
+          import net.minecraftforge.common.extensions.IForgeMenuType;
+
+          import net.minecraftforge.eventbus.api.IEventBus;
+
+          import net.minecraftforge.fml.common.Mod;
+          import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+
+          import net.minecraftforge.registries.DeferredRegister;
+          import net.minecraftforge.registries.ForgeRegistries;
+          import net.minecraftforge.registries.RegistryObject;
+
+          @Mod(BiggerChests.MOD_ID)
+          public class BiggerChests {
+
+              public static final String MOD_ID =
+                  "biggerchests";
+
+              public static final DeferredRegister<MenuType<?>>
+                  MENUS = DeferredRegister.create(
+                      ForgeRegistries.MENU_TYPES,
+                      MOD_ID
+                  );
+
+              public static final RegistryObject<MenuType<BigChestMenu>>
+                  BIG_CHEST = MENUS.register(
+                      "big_chest",
+                      () -> IForgeMenuType.create(
+                          BigChestMenu::new
+                      )
+                  );
+
+              public BiggerChests() {
+
+                  IEventBus bus = FMLJavaModLoadingContext
+                      .get()
+                      .getModEventBus();
+
+                  MENUS.register(bus);
+
+                  MinecraftForge.EVENT_BUS.register(
+                      new ChestEvents()
+                  );
+              }
+          }
+          EOF
+
+          cat > src/main/java/ru/biggerchests/BigChestMenu.java <<'EOF'
+          package ru.biggerchests;
+
+          import net.minecraft.network.FriendlyByteBuf;
+
+          import net.minecraft.world.Container;
+          import net.minecraft.world.SimpleContainer;
+
+          import net.minecraft.world.entity.player.Inventory;
+          import net.minecraft.world.entity.player.Player;
+
+          import net.minecraft.world.inventory.AbstractContainerMenu;
+          import net.minecraft.world.inventory.Slot;
+
+          import net.minecraft.world.item.ItemStack;
+
+          public class BigChestMenu
+              extends AbstractContainerMenu {
+
+              public static final int CHEST_SIZE = 108;
+
+              public static final int COLUMNS = 18;
+
+              public static final int ROWS = 6;
+
+              public static final int SLOT_STEP = 17;
+
+              public static final int FIRST_X = 7;
+
+              public static final int FIRST_Y = 18;
+
+              public static final int PLAYER_X = 79;
+
+              public static final int PLAYER_Y = 140;
+
+              public static final int HOTBAR_Y = 198;
+
+              private final Container container;
+
+              public BigChestMenu(
+                  int id,
+                  Inventory inventory,
+                  FriendlyByteBuf buffer
+              ) {
+
+                  this(
+                      id,
+                      inventory,
+                      new SimpleContainer(CHEST_SIZE)
+                  );
+              }
+
+              public BigChestMenu(
+                  int id,
+                  Inventory inventory,
+                  Container container
+              ) {
+
+                  super(
+                      BiggerChests.BIG_CHEST.get(),
+                      id
+                  );
+
+                  checkContainerSize(
+                      container,
+                      CHEST_SIZE
+                  );
+
+                  this.container = container;
+
+                  container.startOpen(
+                      inventory.player
+                  );
+
+                  for (int row = 0; row < ROWS; row++) {
+
+                      for (int col = 0;
+                           col < COLUMNS;
+                           col++) {
+
+                          int index;
+
+                          if (col < 9) {
+
+                              index =
+                                  row * 9 + col;
+
+                          } else {
+
+                              index =
+                                  54 + row * 9 + col - 9;
+                          }
+
+                          this.addSlot(
+                              new Slot(
+                                  container,
+                                  index,
+                                  FIRST_X + col * SLOT_STEP,
+                                  FIRST_Y + row * 18
+                              )
+                          );
+                      }
+                  }
+
+                  for (int row = 0; row < 3; row++) {
+
+                      for (int col = 0; col < 9; col++) {
+
+                          this.addSlot(
+                              new Slot(
+                                  inventory,
+                                  9 + row * 9 + col,
+                                  PLAYER_X + col * 18,
+                                  PLAYER_Y + row * 18
+                              )
+                          );
+                      }
+                  }
+
+                  for (int col = 0; col < 9; col++) {
+
+                      this.addSlot(
+                          new Slot(
+                              inventory,
+                              col,
+                              PLAYER_X + col * 18,
+                              HOTBAR_Y
                           )
+                      );
+                  }
+              }
 
-              pixel(draw, cx, cy, ICE)
-
-          def star(draw, cx, cy, color):
-              pattern = [
-                  "..#..",
-                  "..#..",
-                  "#####",
-                  "..#..",
-                  "..#.."
-              ]
-
-              for yy, row in enumerate(pattern):
-                  for xx, char in enumerate(row):
-                      if char == "#":
-                          pixel(draw, cx + xx - 2, cy + yy - 2, color)
-
-          def wood(draw, x, y, w, h, theme, rng):
-              rect(draw, x, y, w, h, theme["base"])
-
-              for yy in range(y * SCALE, (y + h) * SCALE):
-                  for xx in range(x * SCALE, (x + w) * SCALE):
-                      noise = rng.randint(-7, 7)
-
-                      if yy % 12 == 0:
-                          noise -= 14
-                      elif yy % 12 == 1:
-                          noise += 9
-
-                      pixel(
-                          draw,
-                          xx,
-                          yy,
-                          shade(theme["base"], noise)
-                      )
-
-          def ribbon_vertical(draw, x, y, h, theme):
-              rect(draw, x - 0.25, y, 2.5, h, GOLD_DARK)
-              rect(draw, x, y, 2, h, theme["ribbon"])
-              rect(draw, x + 0.25, y, 0.5, h, GOLD_LIGHT)
-              rect(draw, x + 1.5, y, 0.25, h, GOLD_DARK)
-
-          def ribbon_horizontal(draw, x, y, w, theme):
-              rect(draw, x, y - 0.25, w, 2.5, GOLD_DARK)
-              rect(draw, x, y, w, 2, theme["ribbon"])
-              rect(draw, x, y + 0.25, w, 0.5, GOLD_LIGHT)
-              rect(draw, x, y + 1.5, w, 0.25, GOLD_DARK)
-
-          def snow_edge(draw, x, y, w, rng):
-              rect(draw, x, y, w, 0.75, WHITE)
-
-              for i in range(w * SCALE):
-                  height = rng.choice([1, 1, 2, 2, 3, 4])
-
-                  draw.line(
-                      (
-                          x * SCALE + i,
-                          y * SCALE + 2,
-                          x * SCALE + i,
-                          y * SCALE + 2 + height
-                      ),
-                      fill=SNOW
-                  )
-
-                  pixel(
-                      draw,
-                      x * SCALE + i,
-                      y * SCALE + 2 + height,
-                      ICE
-                  )
-
-          def garland(draw, x, y, w, theme):
-              colors = [
-                  (255, 56, 45),
-                  (255, 225, 51),
-                  (79, 255, 126),
-                  (76, 181, 255)
-              ]
-
-              rect(draw, x, y, w, 0.75, theme["trim"])
-
-              for i in range(1, w - 1, 2):
-                  color = colors[(i // 2) % len(colors)]
-
-                  rect(draw, x + i, y + 0.5, 0.75, 0.75, color)
-                  rect(draw, x + i, y + 0.5, 0.25, 0.25, WHITE)
-
-          def bow(draw, cx, cy, theme):
-              pattern = [
-                  "GGG.....GGG",
-                  "GLLG...GLLG",
-                  "GLLLG.GLLLG",
-                  ".GLLGGGLLG.",
-                  "..GGGGGGG..",
-                  "...GGLGG...",
-                  "..GG...GG..",
-                  ".GG.....GG."
-              ]
-
-              for yy, row in enumerate(pattern):
-                  for xx, char in enumerate(row):
-                      if char == ".":
-                          continue
-
-                      color = GOLD_LIGHT if char == "L" else theme["ribbon"]
-
-                      rect(
-                          draw,
-                          cx + (xx - 5) * 0.5,
-                          cy + (yy - 4) * 0.5,
-                          0.5,
-                          0.5,
-                          color
-                      )
-
-              rect(draw, cx - 0.5, cy - 0.5, 1.5, 1.5, GOLD_DARK)
-              rect(draw, cx - 0.25, cy - 0.25, 1, 1, GOLD_LIGHT)
-
-          def top_face(draw, x, y, w, h, theme, rng):
-              wood(draw, x, y, w, h, theme, rng)
-
-              rect(draw, x, y, w, 0.75, theme["trim"])
-              rect(draw, x, y + h - 0.75, w, 0.75, theme["trim"])
-              rect(draw, x, y, 0.75, h, theme["trim"])
-              rect(draw, x + w - 0.75, y, 0.75, h, theme["trim"])
-
-              ribbon_vertical(
-                  draw,
-                  x + w / 2 - 1,
-                  y,
-                  h,
-                  theme
-              )
-
-              ribbon_horizontal(
-                  draw,
-                  x,
-                  y + h / 2 - 1,
-                  w,
-                  theme
-              )
-
-              for px, py in [
-                  (3, 3),
-                  (w - 3, 3),
-                  (3, h - 3),
-                  (w - 3, h - 3)
-              ]:
-                  snowflake(
-                      draw,
-                      int((x + px) * SCALE),
-                      int((y + py) * SCALE),
-                      1
-                  )
-
-              bow(draw, x + w / 2, y + h / 2, theme)
-
-          def side_face(draw, x, y, w, h, theme, rng, lid=False):
-              wood(draw, x, y, w, h, theme, rng)
-
-              rect(draw, x, y, 0.5, h, theme["dark"])
-              rect(draw, x + w - 0.5, y, 0.5, h, theme["dark"])
-              rect(draw, x, y + h - 0.5, w, 0.5, theme["dark"])
-
-              ribbon_vertical(
-                  draw,
-                  x + w / 2 - 1,
-                  y,
-                  h,
-                  theme
-              )
-
-              if lid:
-                  snow_edge(draw, x, y, w, rng)
-                  garland(draw, x, y + h - 1.5, w, theme)
-
-              else:
-                  rect(draw, x, y + h - 1, w, 1, theme["trim"])
-                  rect(draw, x, y, w, 0.5, GOLD_DARK)
-
-                  for px in [3, w - 3]:
-                      snowflake(
-                          draw,
-                          int((x + px) * SCALE),
-                          int((y + h / 2) * SCALE),
-                          1
-                      )
-
-                  for px in [1.5, w - 1.5]:
-                      star(
-                          draw,
-                          int((x + px) * SCALE),
-                          int((y + h - 2) * SCALE),
-                          GOLD_LIGHT
-                      )
-
-          def lock_texture(draw, kind):
-              dark = (106, 62, 10)
-              base = (241, 174, 30)
-              light = (255, 237, 139)
-
-              if kind == "ender":
-                  dark = (16, 91, 87)
-                  base = (48, 221, 190)
-                  light = (174, 255, 239)
-
-              rect(draw, 0, 0, 6, 5, dark)
-
-              rect(draw, 1, 0, 2, 1, light)
-              rect(draw, 3, 0, 2, 1, base)
-
-              rect(draw, 0, 1, 1, 4, base)
-              rect(draw, 1, 1, 2, 4, base)
-              rect(draw, 3, 1, 1, 4, dark)
-              rect(draw, 4, 1, 2, 4, base)
-
-              rect(draw, 1.25, 1.25, 1.5, 0.5, light)
-              rect(draw, 1.25, 1.75, 0.25, 2.5, light)
-
-              rect(draw, 1.75, 2.25, 0.75, 0.75, dark)
-              rect(draw, 2, 2.75, 0.25, 1, dark)
-
-              if kind == "trapped":
-                  rect(draw, 1.75, 2.25, 0.75, 0.75, (255, 35, 35))
-
-          def create_chest(kind, variant=""):
-              theme = THEMES[kind]
-
-              seed = sum(ord(c) for c in kind + variant)
-              rng = random.Random(seed)
-
-              image = Image.new(
-                  "RGBA",
-                  (64 * SCALE, 64 * SCALE),
-                  (0, 0, 0, 0)
-              )
-
-              draw = ImageDraw.Draw(image)
-
-              width = 14 if not variant else 15
-              depth = 14
-
-              top_face(
-                  draw,
-                  depth,
-                  0,
-                  width,
-                  depth,
-                  theme,
-                  rng
-              )
-
-              top_face(
-                  draw,
-                  depth + width,
-                  0,
-                  width,
-                  depth,
-                  theme,
-                  rng
-              )
-
-              positions = [
-                  (0, depth),
-                  (depth, width),
-                  (depth + width, depth),
-                  (depth + width + depth, width)
-              ]
-
-              for x, w in positions:
-                  side_face(
-                      draw,
-                      x,
-                      14,
-                      w,
-                      5,
-                      theme,
-                      rng,
-                      True
-                  )
-
-              top_face(
-                  draw,
-                  depth,
-                  19,
-                  width,
-                  depth,
-                  theme,
-                  rng
-              )
-
-              top_face(
-                  draw,
-                  depth + width,
-                  19,
-                  width,
-                  depth,
-                  theme,
-                  rng
-              )
-
-              for x, w in positions:
-                  side_face(
-                      draw,
-                      x,
-                      33,
-                      w,
-                      10,
-                      theme,
-                      rng,
-                      False
-                  )
-
-              lock_texture(draw, kind)
-
-              filename = kind + variant + ".png"
-
-              image.save(
-                  os.path.join(PATH, filename),
-                  optimize=True
-              )
-
-              print("Generated:", filename)
-
-              return image
-
-          for kind in ["normal", "trapped"]:
-              for variant in ["", "_left", "_right"]:
-                  image = create_chest(kind, variant)
-
-                  if kind == "normal":
-                      image.save(
-                          os.path.join(
-                              PATH,
-                              "christmas" + variant + ".png"
-                          ),
-                          optimize=True
-                      )
-
-          create_chest("ender")
-
-          metadata = {
-              "pack": {
-                  "pack_format": 34,
-                  "supported_formats": {
-                      "min_inclusive": 15,
-                      "max_inclusive": 64
-                  },
-                  "description": "§c§lНовогодние сундуки §f❄\n§6Подарки, снег и праздничная атмосфера!"
+              @Override
+              public boolean stillValid(Player player) {
+
+                  return container.stillValid(player);
+              }
+
+              @Override
+              public ItemStack quickMoveStack(
+                  Player player,
+                  int index
+              ) {
+
+                  if (index < 0 ||
+                      index >= this.slots.size()) {
+
+                      return ItemStack.EMPTY;
+                  }
+
+                  Slot slot = this.slots.get(index);
+
+                  if (!slot.hasItem()) {
+                      return ItemStack.EMPTY;
+                  }
+
+                  ItemStack stack = slot.getItem();
+
+                  ItemStack original = stack.copy();
+
+                  if (index < CHEST_SIZE) {
+
+                      if (!this.moveItemStackTo(
+                          stack,
+                          CHEST_SIZE,
+                          this.slots.size(),
+                          true
+                      )) {
+
+                          return ItemStack.EMPTY;
+                      }
+
+                  } else {
+
+                      if (!this.moveItemStackTo(
+                          stack,
+                          0,
+                          CHEST_SIZE,
+                          false
+                      )) {
+
+                          return ItemStack.EMPTY;
+                      }
+                  }
+
+                  if (stack.isEmpty()) {
+
+                      slot.set(ItemStack.EMPTY);
+
+                  } else {
+
+                      slot.setChanged();
+                  }
+
+                  if (stack.getCount() ==
+                      original.getCount()) {
+
+                      return ItemStack.EMPTY;
+                  }
+
+                  slot.onTake(player, stack);
+
+                  return original;
+              }
+
+              @Override
+              public void removed(Player player) {
+
+                  super.removed(player);
+
+                  container.stopOpen(player);
               }
           }
+          EOF
 
-          with open(
-              os.path.join(ROOT, "pack.mcmeta"),
-              "w",
-              encoding="utf-8"
-          ) as f:
-              json.dump(metadata, f, ensure_ascii=False, indent=2)
+          cat > src/main/java/ru/biggerchests/ClientSetup.java <<'EOF'
+          package ru.biggerchests;
 
-          icon = Image.new("RGBA", (128, 128), (13, 50, 37, 255))
-          d = ImageDraw.Draw(icon)
+          import net.minecraft.client.gui.screens.MenuScreens;
 
-          rng = random.Random(2026)
+          import net.minecraftforge.api.distmarker.Dist;
 
-          for _ in range(90):
-              x = rng.randint(0, 127)
-              y = rng.randint(0, 127)
+          import net.minecraftforge.eventbus.api.SubscribeEvent;
 
-              d.rectangle(
-                  (x, y, x + 1, y + 1),
-                  fill=(214, 245, 255)
+          import net.minecraftforge.fml.common.Mod;
+
+          import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
+
+          @Mod.EventBusSubscriber(
+              modid = BiggerChests.MOD_ID,
+              bus = Mod.EventBusSubscriber.Bus.MOD,
+              value = Dist.CLIENT
+          )
+          public class ClientSetup {
+
+              @SubscribeEvent
+              public static void clientSetup(
+                  FMLClientSetupEvent event
+              ) {
+
+                  event.enqueueWork(() -> {
+
+                      MenuScreens.register(
+                          BiggerChests.BIG_CHEST.get(),
+                          BigChestScreen::new
+                      );
+                  });
+              }
+          }
+          EOF
+
+          cat > src/main/java/ru/biggerchests/BigChestScreen.java <<'EOF'
+          package ru.biggerchests;
+
+          import net.minecraft.client.gui.GuiGraphics;
+
+          import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+
+          import net.minecraft.network.chat.Component;
+
+          import net.minecraft.world.entity.player.Inventory;
+
+          import net.minecraft.world.inventory.Slot;
+
+          public class BigChestScreen
+              extends AbstractContainerScreen<BigChestMenu> {
+
+              public BigChestScreen(
+                  BigChestMenu menu,
+                  Inventory inventory,
+                  Component title
+              ) {
+
+                  super(
+                      menu,
+                      inventory,
+                      title
+                  );
+
+                  this.imageWidth = 319;
+                  this.imageHeight = 222;
+
+                  this.titleLabelX = 8;
+                  this.titleLabelY = 6;
+
+                  this.inventoryLabelX =
+                      BigChestMenu.PLAYER_X;
+
+                  this.inventoryLabelY = 128;
+              }
+
+              @Override
+              public void render(
+                  GuiGraphics graphics,
+                  int mouseX,
+                  int mouseY,
+                  float partialTick
+              ) {
+
+                  this.renderBackground(graphics);
+
+                  super.render(
+                      graphics,
+                      mouseX,
+                      mouseY,
+                      partialTick
+                  );
+
+                  this.renderTooltip(
+                      graphics,
+                      mouseX,
+                      mouseY
+                  );
+              }
+
+              @Override
+              protected void renderBg(
+                  GuiGraphics graphics,
+                  float partialTick,
+                  int mouseX,
+                  int mouseY
+              ) {
+
+                  int x = this.leftPos;
+                  int y = this.topPos;
+
+                  drawPanel(
+                      graphics,
+                      x,
+                      y,
+                      imageWidth,
+                      imageHeight
+                  );
+
+                  for (Slot slot : this.menu.slots) {
+
+                      drawSlotBackground(
+                          graphics,
+                          x + slot.x,
+                          y + slot.y
+                      );
+                  }
+              }
+
+              private void drawPanel(
+                  GuiGraphics graphics,
+                  int x,
+                  int y,
+                  int width,
+                  int height
+              ) {
+
+                  graphics.fill(
+                      x + 2,
+                      y,
+                      x + width - 2,
+                      y + height,
+                      0xFF000000
+                  );
+
+                  graphics.fill(
+                      x,
+                      y + 2,
+                      x + width,
+                      y + height - 2,
+                      0xFF000000
+                  );
+
+                  graphics.fill(
+                      x + 1,
+                      y + 1,
+                      x + width - 1,
+                      y + height - 1,
+                      0xFF555555
+                  );
+
+                  graphics.fill(
+                      x + 1,
+                      y + 1,
+                      x + width - 3,
+                      y + height - 3,
+                      0xFFFFFFFF
+                  );
+
+                  graphics.fill(
+                      x + 3,
+                      y + 3,
+                      x + width - 3,
+                      y + height - 3,
+                      0xFFC6C6C6
+                  );
+              }
+
+              private void drawSlotBackground(
+                  GuiGraphics graphics,
+                  int x,
+                  int y
+              ) {
+
+                  graphics.fill(
+                      x - 1,
+                      y - 1,
+                      x + 17,
+                      y + 17,
+                      0xFFFFFFFF
+                  );
+
+                  graphics.fill(
+                      x - 1,
+                      y - 1,
+                      x + 16,
+                      y + 16,
+                      0xFF373737
+                  );
+
+                  graphics.fill(
+                      x,
+                      y,
+                      x + 16,
+                      y + 16,
+                      0xFF8B8B8B
+                  );
+              }
+
+              @Override
+              protected void renderLabels(
+                  GuiGraphics graphics,
+                  int mouseX,
+                  int mouseY
+              ) {
+
+                  graphics.drawString(
+                      this.font,
+                      this.title,
+                      this.titleLabelX,
+                      this.titleLabelY,
+                      0x404040,
+                      false
+                  );
+
+                  graphics.drawString(
+                      this.font,
+                      this.playerInventoryTitle,
+                      this.inventoryLabelX,
+                      this.inventoryLabelY,
+                      0x404040,
+                      false
+                  );
+              }
+          }
+          EOF
+
+          cat > src/main/java/ru/biggerchests/ExtraStorage.java <<'EOF'
+          package ru.biggerchests;
+
+          import java.lang.ref.WeakReference;
+
+          import net.minecraft.core.NonNullList;
+
+          import net.minecraft.nbt.CompoundTag;
+
+          import net.minecraft.world.ContainerHelper;
+          import net.minecraft.world.SimpleContainer;
+
+          import net.minecraft.world.entity.player.Player;
+
+          import net.minecraft.world.item.ItemStack;
+
+          import net.minecraft.world.level.block.entity.ChestBlockEntity;
+
+          public class ExtraStorage extends SimpleContainer {
+
+              public static final int SIZE = 27;
+
+              public static final String KEY =
+                  "BiggerChestsExtraInventory";
+
+              private final WeakReference<ChestBlockEntity>
+                  owner;
+
+              private boolean loading = true;
+
+              public ExtraStorage(
+                  ChestBlockEntity chest
+              ) {
+
+                  super(SIZE);
+
+                  this.owner =
+                      new WeakReference<>(chest);
+
+                  CompoundTag data =
+                      chest.getPersistentData();
+
+                  if (data.contains(KEY, 10)) {
+
+                      NonNullList<ItemStack> items =
+                          NonNullList.withSize(
+                              SIZE,
+                              ItemStack.EMPTY
+                          );
+
+                      ContainerHelper.loadAllItems(
+                          data.getCompound(KEY),
+                          items
+                      );
+
+                      for (int i = 0; i < SIZE; i++) {
+
+                          super.setItem(
+                              i,
+                              items.get(i)
+                          );
+                      }
+                  }
+
+                  loading = false;
+              }
+
+              @Override
+              public void setChanged() {
+
+                  super.setChanged();
+
+                  if (!loading) {
+                      save();
+                  }
+              }
+
+              public void save() {
+
+                  ChestBlockEntity chest =
+                      owner.get();
+
+                  if (chest == null ||
+                      chest.isRemoved()) {
+
+                      return;
+                  }
+
+                  NonNullList<ItemStack> items =
+                      NonNullList.withSize(
+                          SIZE,
+                          ItemStack.EMPTY
+                      );
+
+                  for (int i = 0; i < SIZE; i++) {
+
+                      items.set(
+                          i,
+                          getItem(i)
+                      );
+                  }
+
+                  CompoundTag tag =
+                      new CompoundTag();
+
+                  ContainerHelper.saveAllItems(
+                      tag,
+                      items
+                  );
+
+                  chest.getPersistentData().put(
+                      KEY,
+                      tag
+                  );
+
+                  chest.setChanged();
+              }
+
+              @Override
+              public boolean stillValid(
+                  Player player
+              ) {
+
+                  ChestBlockEntity chest =
+                      owner.get();
+
+                  return chest != null
+                      && !chest.isRemoved()
+                      && chest.getLevel() != null
+                      && chest.stillValid(player);
+              }
+
+              @Override
+              public void stopOpen(
+                  Player player
+              ) {
+
+                  super.stopOpen(player);
+
+                  save();
+              }
+
+              public ItemStack takeDrop(int slot) {
+
+                  return super.removeItemNoUpdate(
+                      slot
+                  );
+              }
+          }
+          EOF
+
+          cat > src/main/java/ru/biggerchests/EnderStorage.java <<'EOF'
+          package ru.biggerchests;
+
+          import net.minecraft.core.NonNullList;
+
+          import net.minecraft.nbt.CompoundTag;
+
+          import net.minecraft.server.level.ServerPlayer;
+
+          import net.minecraft.world.ContainerHelper;
+          import net.minecraft.world.SimpleContainer;
+
+          import net.minecraft.world.entity.player.Player;
+
+          import net.minecraft.world.item.ItemStack;
+
+          public class EnderStorage extends SimpleContainer {
+
+              private static final String KEY =
+                  "BiggerChestsExtraEnder";
+
+              private final ServerPlayer owner;
+
+              private boolean loading = true;
+
+              public EnderStorage(
+                  ServerPlayer player
+              ) {
+
+                  super(27);
+
+                  this.owner = player;
+
+                  CompoundTag persistent =
+                      player.getPersistentData();
+
+                  CompoundTag kept =
+                      persistent.getCompound(
+                          Player.PERSISTED_NBT_TAG
+                      );
+
+                  if (kept.contains(KEY, 10)) {
+
+                      NonNullList<ItemStack> items =
+                          NonNullList.withSize(
+                              27,
+                              ItemStack.EMPTY
+                          );
+
+                      ContainerHelper.loadAllItems(
+                          kept.getCompound(KEY),
+                          items
+                      );
+
+                      for (int i = 0; i < 27; i++) {
+
+                          super.setItem(
+                              i,
+                              items.get(i)
+                          );
+                      }
+                  }
+
+                  loading = false;
+              }
+
+              @Override
+              public void setChanged() {
+
+                  super.setChanged();
+
+                  if (!loading) {
+                      save();
+                  }
+              }
+
+              public void save() {
+
+                  CompoundTag persistent =
+                      owner.getPersistentData();
+
+                  CompoundTag kept =
+                      persistent.getCompound(
+                          Player.PERSISTED_NBT_TAG
+                      );
+
+                  NonNullList<ItemStack> items =
+                      NonNullList.withSize(
+                          27,
+                          ItemStack.EMPTY
+                      );
+
+                  for (int i = 0; i < 27; i++) {
+
+                      items.set(
+                          i,
+                          getItem(i)
+                      );
+                  }
+
+                  CompoundTag inventory =
+                      new CompoundTag();
+
+                  ContainerHelper.saveAllItems(
+                      inventory,
+                      items
+                  );
+
+                  kept.put(
+                      KEY,
+                      inventory
+                  );
+
+                  persistent.put(
+                      Player.PERSISTED_NBT_TAG,
+                      kept
+                  );
+              }
+
+              @Override
+              public boolean stillValid(
+                  Player player
+              ) {
+
+                  return player == owner;
+              }
+
+              @Override
+              public void stopOpen(
+                  Player player
+              ) {
+
+                  super.stopOpen(player);
+
+                  save();
+              }
+          }
+          EOF
+
+          cat > src/main/java/ru/biggerchests/ChestEvents.java <<'EOF'
+          package ru.biggerchests;
+
+          import java.util.ArrayList;
+          import java.util.IdentityHashMap;
+          import java.util.List;
+          import java.util.Map;
+          import java.util.WeakHashMap;
+
+          import net.minecraft.core.BlockPos;
+
+          import net.minecraft.network.chat.Component;
+
+          import net.minecraft.server.level.ServerPlayer;
+
+          import net.minecraft.world.CompoundContainer;
+          import net.minecraft.world.Container;
+          import net.minecraft.world.InteractionHand;
+          import net.minecraft.world.InteractionResult;
+          import net.minecraft.world.SimpleMenuProvider;
+
+          import net.minecraft.world.inventory.ChestMenu;
+
+          import net.minecraft.world.item.ItemStack;
+
+          import net.minecraft.world.level.Level;
+
+          import net.minecraft.world.level.block.Block;
+          import net.minecraft.world.level.block.Blocks;
+          import net.minecraft.world.level.block.ChestBlock;
+
+          import net.minecraft.world.level.block.entity.BlockEntity;
+          import net.minecraft.world.level.block.entity.ChestBlockEntity;
+          import net.minecraft.world.level.block.entity.EnderChestBlockEntity;
+
+          import net.minecraft.world.level.block.state.BlockState;
+
+          import net.minecraft.world.level.block.state.properties.ChestType;
+
+          import net.minecraftforge.event.TickEvent;
+
+          import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+
+          import net.minecraftforge.event.level.BlockEvent;
+          import net.minecraftforge.event.level.ExplosionEvent;
+
+          import net.minecraftforge.event.server.ServerStoppedEvent;
+
+          import net.minecraftforge.eventbus.api.Event;
+          import net.minecraftforge.eventbus.api.EventPriority;
+          import net.minecraftforge.eventbus.api.SubscribeEvent;
+
+          import net.minecraftforge.network.NetworkHooks;
+
+          public class ChestEvents {
+
+              private final Map<ChestBlockEntity, ExtraStorage>
+                  inventories = new WeakHashMap<>();
+
+              private final Map<ChestBlockEntity, PendingDrop>
+                  drops = new IdentityHashMap<>();
+
+              private record PendingDrop(
+                  Level level,
+                  BlockPos pos,
+                  ChestBlockEntity chest,
+                  ExtraStorage storage
+              ) {}
+
+              private ExtraStorage storage(
+                  ChestBlockEntity chest
+              ) {
+
+                  return inventories.computeIfAbsent(
+                      chest,
+                      ExtraStorage::new
+                  );
+              }
+
+              private boolean vanillaChest(
+                  BlockState state
+              ) {
+
+                  return state.is(Blocks.CHEST)
+                      || state.is(Blocks.TRAPPED_CHEST);
+              }
+
+              @SubscribeEvent(
+                  priority = EventPriority.LOWEST
               )
+              public void onInteract(
+                  PlayerInteractEvent.RightClickBlock event
+              ) {
 
-          d.rectangle((15, 48, 112, 110), fill=(70, 8, 17))
-          d.rectangle((19, 52, 108, 106), fill=(185, 25, 37))
-          d.rectangle((12, 32, 115, 65), fill=(111, 12, 25))
-          d.rectangle((16, 36, 111, 60), fill=(219, 36, 48))
+                  if (event.isCanceled()) {
+                      return;
+                  }
 
-          d.rectangle((54, 35, 73, 106), fill=GOLD_DARK)
-          d.rectangle((57, 35, 70, 106), fill=GOLD)
-          d.rectangle((58, 35, 61, 106), fill=GOLD_LIGHT)
+                  if (event.getUseBlock()
+                      == Event.Result.DENY) {
 
-          d.rectangle((17, 68, 110, 75), fill=(17, 116, 52))
-          d.rectangle((49, 53, 78, 82), fill=GOLD_DARK)
-          d.rectangle((53, 57, 74, 78), fill=GOLD)
-          d.rectangle((55, 59, 71, 62), fill=GOLD_LIGHT)
+                      return;
+                  }
 
-          d.rectangle((61, 65, 66, 71), fill=(75, 42, 11))
-          d.rectangle((63, 69, 64, 75), fill=(75, 42, 11))
+                  Level level = event.getLevel();
 
-          d.rectangle((14, 29, 113, 36), fill=WHITE)
+                  if (level.isClientSide) {
+                      return;
+                  }
 
-          for x in range(15, 112, 4):
-              h = rng.randint(1, 6)
-              d.rectangle((x, 34, x + 3, 34 + h), fill=SNOW)
+                  if (event.getHand() !=
+                      InteractionHand.MAIN_HAND) {
 
-          for x, y in [(33, 88), (94, 88), (34, 48), (94, 48)]:
-              snowflake(d, x, y, 2)
+                      return;
+                  }
 
-          d.polygon(
-              [(63, 30), (37, 12), (31, 24), (42, 32)],
-              fill=GOLD
-          )
+                  if (!(event.getEntity()
+                      instanceof ServerPlayer player)) {
 
-          d.polygon(
-              [(65, 30), (91, 12), (97, 24), (86, 32)],
-              fill=GOLD
-          )
+                      return;
+                  }
 
-          d.rectangle((56, 21, 71, 34), fill=GOLD_LIGHT)
+                  if (player.isSpectator()) {
+                      return;
+                  }
 
-          icon.save(os.path.join(ROOT, "pack.png"))
+                  if (player.isShiftKeyDown()
+                      && (!player.getMainHandItem().isEmpty()
+                      || !player.getOffhandItem().isEmpty())) {
 
-          print("Christmas resource pack generated successfully!")
-          PY
+                      return;
+                  }
 
-      - name: Create Christmas resource pack
+                  BlockPos pos = event.getPos();
+
+                  BlockState state =
+                      level.getBlockState(pos);
+
+                  if (state.is(Blocks.ENDER_CHEST)) {
+
+                      openEnder(
+                          event,
+                          player,
+                          level,
+                          pos
+                      );
+
+                      return;
+                  }
+
+                  if (!vanillaChest(state)) {
+                      return;
+                  }
+
+                  if (!(state.getBlock()
+                      instanceof ChestBlock block)) {
+
+                      return;
+                  }
+
+                  BlockEntity entity =
+                      level.getBlockEntity(pos);
+
+                  if (!(entity
+                      instanceof ChestBlockEntity chest)) {
+
+                      return;
+                  }
+
+                  Container original =
+                      ChestBlock.getContainer(
+                          block,
+                          state,
+                          level,
+                          pos,
+                          false
+                      );
+
+                  if (original == null) {
+                      return;
+                  }
+
+                  ChestType type =
+                      state.getValue(
+                          ChestBlock.TYPE
+                      );
+
+                  if (type == ChestType.SINGLE) {
+
+                      if (!chest.canOpen(player)) {
+
+                          cancel(event);
+                          return;
+                      }
+
+                      chest.unpackLootTable(player);
+
+                      CompoundContainer combined =
+                          new CompoundContainer(
+                              chest,
+                              storage(chest)
+                          );
+
+                      Component title =
+                          chest.getDisplayName();
+
+                      cancel(event);
+
+                      player.openMenu(
+                          new SimpleMenuProvider(
+
+                              (id, inventory, user) ->
+                                  ChestMenu.sixRows(
+                                      id,
+                                      inventory,
+                                      combined
+                                  ),
+
+                              title
+                          )
+                      );
+
+                      return;
+                  }
+
+                  BlockPos otherPos =
+                      pos.relative(
+                          ChestBlock.getConnectedDirection(
+                              state
+                          )
+                      );
+
+                  BlockEntity otherEntity =
+                      level.getBlockEntity(otherPos);
+
+                  if (!(otherEntity
+                      instanceof ChestBlockEntity other)) {
+
+                      return;
+                  }
+
+                  if (original.getContainerSize() != 54) {
+                      return;
+                  }
+
+                  if (!chest.canOpen(player)
+                      || !other.canOpen(player)) {
+
+                      cancel(event);
+                      return;
+                  }
+
+                  chest.unpackLootTable(player);
+                  other.unpackLootTable(player);
+
+                  ChestBlockEntity first;
+                  ChestBlockEntity second;
+
+                  if (type == ChestType.RIGHT) {
+
+                      first = chest;
+                      second = other;
+
+                  } else {
+
+                      first = other;
+                      second = chest;
+                  }
+
+                  CompoundContainer additional =
+                      new CompoundContainer(
+                          storage(first),
+                          storage(second)
+                      );
+
+                  CompoundContainer expanded =
+                      new CompoundContainer(
+                          original,
+                          additional
+                      );
+
+                  Component title;
+
+                  if (first.hasCustomName()) {
+
+                      title = first.getDisplayName();
+
+                  } else if (second.hasCustomName()) {
+
+                      title = second.getDisplayName();
+
+                  } else {
+
+                      title = Component.translatable(
+                          "container.chestDouble"
+                      );
+                  }
+
+                  cancel(event);
+
+                  NetworkHooks.openScreen(
+                      player,
+
+                      new SimpleMenuProvider(
+
+                          (id, inventory, user) ->
+                              new BigChestMenu(
+                                  id,
+                                  inventory,
+                                  expanded
+                              ),
+
+                          title
+                      ),
+
+                      buffer -> {}
+                  );
+              }
+
+              private void cancel(
+                  PlayerInteractEvent.RightClickBlock event
+              ) {
+
+                  event.setCanceled(true);
+
+                  event.setCancellationResult(
+                      InteractionResult.SUCCESS
+                  );
+              }
+
+              private void openEnder(
+                  PlayerInteractEvent.RightClickBlock event,
+                  ServerPlayer player,
+                  Level level,
+                  BlockPos pos
+              ) {
+
+                  BlockPos above = pos.above();
+
+                  if (level.getBlockState(above)
+                      .isRedstoneConductor(
+                          level,
+                          above
+                      )) {
+
+                      return;
+                  }
+
+                  BlockEntity block =
+                      level.getBlockEntity(pos);
+
+                  if (!(block
+                      instanceof EnderChestBlockEntity chest)) {
+
+                      return;
+                  }
+
+                  player.getEnderChestInventory()
+                      .setActiveChest(chest);
+
+                  EnderStorage extra =
+                      new EnderStorage(player);
+
+                  CompoundContainer combined =
+                      new CompoundContainer(
+                          player.getEnderChestInventory(),
+                          extra
+                      );
+
+                  cancel(event);
+
+                  player.openMenu(
+                      new SimpleMenuProvider(
+
+                          (id, inventory, user) ->
+                              ChestMenu.sixRows(
+                                  id,
+                                  inventory,
+                                  combined
+                              ),
+
+                          Component.translatable(
+                              "container.enderchest"
+                          )
+                      )
+                  );
+              }
+
+              private void prepareDrop(
+                  Level level,
+                  BlockPos pos
+              ) {
+
+                  if (!vanillaChest(
+                      level.getBlockState(pos)
+                  )) {
+
+                      return;
+                  }
+
+                  BlockEntity block =
+                      level.getBlockEntity(pos);
+
+                  if (!(block
+                      instanceof ChestBlockEntity chest)) {
+
+                      return;
+                  }
+
+                  ExtraStorage extra =
+                      storage(chest);
+
+                  if (extra.isEmpty()) {
+                      return;
+                  }
+
+                  drops.putIfAbsent(
+                      chest,
+
+                      new PendingDrop(
+                          level,
+                          pos.immutable(),
+                          chest,
+                          extra
+                      )
+                  );
+              }
+
+              @SubscribeEvent(
+                  priority = EventPriority.LOWEST
+              )
+              public void onBreak(
+                  BlockEvent.BreakEvent event
+              ) {
+
+                  if (event.isCanceled()) {
+                      return;
+                  }
+
+                  if (!(event.getLevel()
+                      instanceof Level level)) {
+
+                      return;
+                  }
+
+                  if (level.isClientSide) {
+                      return;
+                  }
+
+                  prepareDrop(
+                      level,
+                      event.getPos()
+                  );
+              }
+
+              @SubscribeEvent(
+                  priority = EventPriority.LOWEST
+              )
+              public void onExplosion(
+                  ExplosionEvent.Detonate event
+              ) {
+
+                  Level level = event.getLevel();
+
+                  if (level.isClientSide) {
+                      return;
+                  }
+
+                  for (BlockPos pos :
+                      event.getAffectedBlocks()) {
+
+                      prepareDrop(
+                          level,
+                          pos
+                      );
+                  }
+              }
+
+              @SubscribeEvent
+              public void onTick(
+                  TickEvent.ServerTickEvent event
+              ) {
+
+                  if (event.phase !=
+                      TickEvent.Phase.END) {
+
+                      return;
+                  }
+
+                  if (drops.isEmpty()) {
+                      return;
+                  }
+
+                  List<PendingDrop> pending =
+                      new ArrayList<>(
+                          drops.values()
+                      );
+
+                  drops.clear();
+
+                  for (PendingDrop data : pending) {
+
+                      Level level = data.level();
+
+                      BlockPos pos = data.pos();
+
+                      ChestBlockEntity chest =
+                          data.chest();
+
+                      if (!level.hasChunkAt(pos)) {
+                          continue;
+                      }
+
+                      if (level.getBlockEntity(pos)
+                          == chest) {
+
+                          continue;
+                      }
+
+                      if (!chest.isRemoved()) {
+                          continue;
+                      }
+
+                      ExtraStorage extra =
+                          data.storage();
+
+                      for (int i = 0;
+                          i < extra.getContainerSize();
+                          i++) {
+
+                          ItemStack stack =
+                              extra.takeDrop(i);
+
+                          if (!stack.isEmpty()) {
+
+                              Block.popResource(
+                                  level,
+                                  pos,
+                                  stack
+                              );
+                          }
+                      }
+
+                      inventories.remove(chest);
+                  }
+              }
+
+              @SubscribeEvent
+              public void onStop(
+                  ServerStoppedEvent event
+              ) {
+
+                  inventories.clear();
+
+                  drops.clear();
+              }
+          }
+          EOF
+
+      - name: Check project
         run: |
-          cd christmas
-          zip -r ../output/Christmas-Chests.zip .
-          cd ..
+          cd BiggerChests
 
-      - name: Add Christmas textures to existing mod
+          java -version
+
+          gradle --version
+
+          echo "Generated files:"
+
+          find src -type f
+
+      - name: Compile Forge JAR
         run: |
-          if [ -f "src/main/resources/fabric.mod.json" ] || \
-             [ -f "src/main/resources/META-INF/mods.toml" ] || \
-             [ -f "src/main/resources/META-INF/neoforge.mods.toml" ]; then
+          cd BiggerChests
 
-            mkdir -p src/main/resources/assets/minecraft/textures/entity/chest
+          gradle clean build \
+            --no-daemon \
+            --stacktrace \
+            --console=plain
 
-            cp -r christmas/assets/minecraft/textures/entity/chest/*.png \
-              src/main/resources/assets/minecraft/textures/entity/chest/
+      - name: Verify JAR
+        run: |
+          cd BiggerChests
 
-            echo "Christmas textures added to mod resources."
-          else
-            echo "Standalone resource pack will be generated."
+          mkdir -p ../output
+
+          JAR=$(find build/libs \
+            -maxdepth 1 \
+            -type f \
+            -name "*.jar" \
+            ! -name "*-sources.jar" \
+            ! -name "*-javadoc.jar" \
+            | head -n 1)
+
+          if [ -z "$JAR" ]; then
+            echo "JAR NOT FOUND"
+            exit 1
           fi
 
-      - name: Compile project
-        shell: bash
-        run: |
-          if [ -f "./gradlew" ]; then
+          jar tf "$JAR" > contents.txt
 
-            chmod +x ./gradlew
-            ./gradlew clean build --no-daemon --stacktrace
+          grep -q "META-INF/mods.toml" contents.txt
 
-          elif [ -f "build.gradle" ] || [ -f "build.gradle.kts" ]; then
+          grep -q "ru/biggerchests/BiggerChests.class" contents.txt
 
-            gradle clean build --no-daemon --stacktrace
+          grep -q "ru/biggerchests/BigChestMenu.class" contents.txt
 
-          elif [ -f "./mvnw" ]; then
+          grep -q "ru/biggerchests/BigChestScreen.class" contents.txt
 
-            chmod +x ./mvnw
-            ./mvnw clean package -DskipTests
+          grep -q "ru/biggerchests/ClientSetup.class" contents.txt
 
-          elif [ -f "pom.xml" ]; then
+          grep -q "ru/biggerchests/ExtraStorage.class" contents.txt
 
-            mvn clean package -DskipTests
+          grep -q "ru/biggerchests/EnderStorage.class" contents.txt
 
-          else
+          grep -q "ru/biggerchests/ChestEvents.class" contents.txt
 
-            echo "No Gradle or Maven project found."
-            echo "Building standalone Christmas resource pack only."
+          cp "$JAR" \
+            ../output/BiggerChests-108Slots-Forge-1.20.1.jar
 
-          fi
+          echo "Successfully compiled!"
 
-      - name: Collect compiled files
-        run: |
-          mkdir -p output
+          ls -lh ../output/
 
-          if [ -d "build/libs" ]; then
-            find build/libs -maxdepth 1 \
-              -name "*.jar" \
-              ! -name "*-sources.jar" \
-              ! -name "*-javadoc.jar" \
-              ! -name "*-dev.jar" \
-              -exec cp {} output/ \;
-          fi
-
-          if [ -d "target" ]; then
-            find target -maxdepth 1 \
-              -name "*.jar" \
-              ! -name "*-sources.jar" \
-              ! -name "*-javadoc.jar" \
-              ! -name "original-*" \
-              -exec cp {} output/ \;
-          fi
-
-          echo "Build files:"
-          ls -lah output/
-
-      - name: Verify generated resource pack
-        run: |
-          unzip -t output/Christmas-Chests.zip
-
-          python <<'PY'
-          from PIL import Image
-          import glob
-
-          textures = glob.glob(
-              "christmas/assets/minecraft/textures/entity/chest/*.png"
-          )
-
-          assert len(textures) == 10, "Missing chest textures"
-
-          for file in textures:
-              with Image.open(file) as img:
-                  assert img.size == (256, 256)
-                  img.verify()
-                  print("OK:", file)
-
-          print("All textures verified successfully!")
-          PY
-
-      - name: Upload finished build
+      - name: Upload ready JAR
         uses: actions/upload-artifact@v4
         with:
-          name: Minecraft-NewYear-Build
-          path: output/
+          name: BiggerChests-108Slots
+          path: output/BiggerChests-108Slots-Forge-1.20.1.jar
+          compression-level: 0
           if-no-files-found: error
-          retention-days: 30
-          compression-level: 9
+          retention-days: 90
 
       - name: Build summary
         run: |
-          echo "## 🎄 Новогодняя сборка готова!" >> $GITHUB_STEP_SUMMARY
+          echo "## ✅ BiggerChests 2.0" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### 🎁 Праздничные сундуки" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ Одинарные сундуки" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ Двойные сундуки" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ Сундуки-ловушки" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ Эндер-сундуки" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ Новогодние текстуры" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ Ресурспак ZIP" >> $GITHUB_STEP_SUMMARY
+          echo "| Сундук | Слоты |" >> $GITHUB_STEP_SUMMARY
+          echo "|---|---|" >> $GITHUB_STEP_SUMMARY
+          echo "| Обычный | 54 |" >> $GITHUB_STEP_SUMMARY
+          echo "| Двойной | 108 |" >> $GITHUB_STEP_SUMMARY
+          echo "| Эндер | 54 |" >> $GITHUB_STEP_SUMMARY
+          echo "| Сундук-ловушка | 54 |" >> $GITHUB_STEP_SUMMARY
+          echo "| Двойная ловушка | 108 |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### 📦 Готовые файлы" >> $GITHUB_STEP_SUMMARY
-
-          for file in output/*; do
-            echo "- $(basename "$file")" >> $GITHUB_STEP_SUMMARY
-          done
+          echo "Minecraft 1.20.1 Forge" >> $GITHUB_STEP_SUMMARY
+          echo "Java 17" >> $GITHUB_STEP_SUMMARY
+          echo "Скачайте JAR из Artifacts." >> $GITHUB_STEP_SUMMARY

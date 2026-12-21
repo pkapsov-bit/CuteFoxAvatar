@@ -9,7 +9,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      MOD_VERSION: '1.0.0'
+      MOD_VERSION: '1.0.1'
 
     steps:
       - name: Checkout repository
@@ -56,7 +56,7 @@ jobs:
               id 'net.minecraftforge.gradle' version '[6.0,6.2)'
           }
 
-          version = '1.0.0'
+          version = '1.0.1'
           group = 'com.tgmusic'
           archivesBaseName = 'TGMusic-1.20.1'
 
@@ -117,7 +117,7 @@ jobs:
 
           [[mods]]
           modId="tgmusic"
-          version="1.0.0"
+          version="1.0.1"
           displayName="Telegram Music Player"
           description="Слушай любую музыку из Telegram в игре с регулировкой громкости!"
           authors="FamilyLife Team"
@@ -126,7 +126,7 @@ jobs:
           cat << 'EOF' > src/main/resources/assets/tgmusic/lang/ru_ru.json
           {
               "key.categories.tgmusic": "Telegram Музыка",
-              "key.tgmusic.gui": "Открыть меню плеера",
+              "key.tgmusic.gui": "Открыть меню плеера (Ю)",
               "key.tgmusic.vol_up": "Громкость +",
               "key.tgmusic.vol_down": "Громкость -",
               "key.tgmusic.next": "Следующий трек",
@@ -373,7 +373,6 @@ jobs:
                                       senderName = (fn + " " + ln).trim();
                                   }
 
-                                  // Filter check: if not "*" and not matches username or ID
                                   if (!filterUser.equals("*") && !filterUser.isEmpty()) {
                                       boolean match = senderUsername.toLowerCase().contains(filterUser)
                                               || senderName.toLowerCase().contains(filterUser)
@@ -391,7 +390,6 @@ jobs:
                           }
 
                           trackList.clear();
-                          // Reverse so newest tracks are on top
                           for (int i = fetched.size() - 1; i >= 0; i--) {
                               trackList.add(fetched.get(i));
                           }
@@ -664,7 +662,8 @@ jobs:
               public static KeyMapping keyPlayPause;
 
               public static void registerKeys(RegisterKeyMappingsEvent event) {
-                  keyOpenGui = new KeyMapping("key.tgmusic.gui", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_J, CATEGORY);
+                  // GLFW_KEY_PERIOD — это русская клавиша «Ю» (точка на англ раскладке)
+                  keyOpenGui = new KeyMapping("key.tgmusic.gui", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_PERIOD, CATEGORY);
                   keyVolUp = new KeyMapping("key.tgmusic.vol_up", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_EQUAL, CATEGORY);
                   keyVolDown = new KeyMapping("key.tgmusic.vol_down", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_MINUS, CATEGORY);
                   keyNext = new KeyMapping("key.tgmusic.next", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_BRACKET, CATEGORY);
@@ -744,7 +743,7 @@ jobs:
                   this.clearWidgets();
                   int midX = this.width / 2;
 
-                  // Control playback buttons
+                  // Управление воспроизведением
                   this.addRenderableWidget(Button.builder(Component.literal("⏮"), b -> TGPlayer.prev())
                           .bounds(midX - 90, 48, 25, 20).build());
 
@@ -767,7 +766,7 @@ jobs:
                       this.init();
                   }).bounds(midX + 40, 48, 55, 20).build());
 
-                  // Track list entries
+                  // Список треков
                   int startIdx = page * TRACKS_PER_PAGE;
                   int y = 78;
 
@@ -790,7 +789,7 @@ jobs:
                       y += 24;
                   }
 
-                  // Page switcher
+                  // Переключение страниц
                   this.addRenderableWidget(Button.builder(Component.literal("◀ Назад"), b -> {
                       if (page > 0) { page--; this.init(); }
                   }).bounds(midX - 140, 202, 65, 20).build());
@@ -803,7 +802,7 @@ jobs:
                       if ((page + 1) * TRACKS_PER_PAGE < TGApi.trackList.size()) { page++; this.init(); }
                   }).bounds(midX - 5, 202, 65, 20).build());
 
-                  // Bottom buttons: Refresh & Settings
+                  // Нижние кнопки
                   this.addRenderableWidget(Button.builder(Component.literal("🔄 Обновить"), b -> {
                       TGApi.refreshTracksAsync(status -> this.minecraft.execute(this::init));
                   }).bounds(midX + 65, 202, 80, 20).build());
@@ -936,6 +935,6 @@ jobs:
       - name: Upload Mod Jar
         uses: actions/upload-artifact@v4
         with:
-          name: TGMusic-1.0.0-Forge-1.20.1
+          name: TGMusic-1.0.1-Forge-1.20.1
           path: build/libs/TGMusic-*.jar
           retention-days: 14

@@ -126,7 +126,7 @@ jobs:
           modId="tgmusic"
           version="1.1.0"
           displayName="Telegram Music & Speaker"
-          description="Музыка из Telegram, синхронное прослушивание и домашняя колонка!"
+          description="Музыка из Telegram в игре с домашней колонкой и синхронным управлением!"
           authors="FamilyLife Team"
           EOF
 
@@ -203,7 +203,7 @@ jobs:
               height = 16
               raw_data = bytearray()
               for row in pixels:
-                  raw_data.append(0) # filter type none
+                  raw_data.append(0)
                   for r, g, b in row:
                       raw_data.extend([r, g, b, 255])
               
@@ -221,37 +221,34 @@ jobs:
               with open(filename, "wb") as f:
                   f.write(b"\x89PNG\r\n\x1a\n" + ihdr_chunk + idat_chunk + iend_chunk)
 
-          # Front: Speaker mesh + cone
+          # Front Speaker Grill
           front = [[(70, 45, 25) for _ in range(16)] for _ in range(16)]
           for y in range(2, 14):
               for x in range(2, 14):
-                  front[y][x] = (30, 30, 32) if (x + y) % 2 == 0 else (22, 22, 24)
-          # Big circle center
+                  front[y][x] = (32, 32, 34) if (x + y) % 2 == 0 else (20, 20, 22)
           for y in range(5, 11):
               for x in range(5, 11):
-                  front[y][x] = (45, 45, 50)
+                  front[y][x] = (45, 45, 52)
           for y in range(7, 9):
               for x in range(7, 9):
-                  front[y][x] = (200, 150, 40) # golden center dust cap
+                  front[y][x] = (220, 160, 40)
           create_png("src/main/resources/assets/tgmusic/textures/block/speaker_front.png", front)
 
-          # Side & Bottom: Wood finish
+          # Side & Bottom Wood
           side = [[(75 + (x % 3)*5 - (y % 2)*4, 50 + (x % 2)*4, 30) for x in range(16)] for y in range(16)]
           create_png("src/main/resources/assets/tgmusic/textures/block/speaker_side.png", side)
           create_png("src/main/resources/assets/tgmusic/textures/block/speaker_bottom.png", side)
 
-          # Top: Wood with knobs and lights
+          # Top Controls
           top = [[(75 + (x % 3)*5, 50, 30) for x in range(16)] for y in range(16)]
-          # Knobs
           for y in range(6, 10):
               for x in (4, 5, 10, 11):
                   top[y][x] = (40, 40, 40)
-          top[7][5] = (220, 220, 220)
-          top[7][11] = (220, 220, 220)
-          # LED indicator
+          top[7][5] = (230, 230, 230)
+          top[7][11] = (230, 230, 230)
           top[3][8] = (0, 255, 120)
           create_png("src/main/resources/assets/tgmusic/textures/block/speaker_top.png", top)
-          print("Speaker textures generated successfully!")
+          print("Speaker textures created!")
           EOF
 
       - name: Generate Java Source Code
@@ -704,7 +701,6 @@ jobs:
 
           import javax.sound.sampled.AudioFormat;
           import javax.sound.sampled.AudioSystem;
-          import javax.sound.sampled.FloatControl;
           import javax.sound.sampled.SourceDataLine;
           import java.io.BufferedInputStream;
           import java.io.File;
@@ -723,7 +719,7 @@ jobs:
               public static boolean isPlaying = false;
               public static boolean isPaused = false;
               public static int currentIndex = -1;
-              public static BlockPos speakerPos = null; // null = Headphones, non-null = Speaker in world
+              public static BlockPos speakerPos = null;
 
               private static volatile boolean stopRequested = false;
               private static SourceDataLine activeLine = null;
@@ -797,24 +793,6 @@ jobs:
                   showToast("§fГромкость TG: " + percent + "% [" + bar + "§f]");
               }
 
-              private static void updateLineGain(float distanceFactor) {
-                  if (activeLine != null && activeLine.isOpen()) {
-                      try {
-                          if (activeLine.isControlSupported(FloatControl.Type.MASTER_GAIN)) {
-                              FloatControl gain = (FloatControl) activeLine.getControl(FloatControl.Type.MASTER_GAIN);
-                              float vol = TGConfig.volume * distanceFactor;
-                              if (vol <= 0.001f) {
-                                  gain.setValue(gain.getMinimum());
-                              } else {
-                                  float dB = (float) (Math.log10(vol) * 20.0f);
-                                  dB = Math.max(gain.getMinimum(), Math.min(gain.getMaximum(), dB));
-                                  gain.setValue(dB);
-                              }
-                          }
-                      } catch (Exception ignored) {}
-                  }
-              }
-
               private static void playMp3File(File file, TGTrack track) {
                   stopRequested = false;
                   isPlaying = true;
@@ -836,7 +814,8 @@ jobs:
                       activeLine.open(audioFormat);
                       activeLine.start();
 
-                      byte[] pcm = toByteArray(sampleBuffer.getBuffer(), sampleBuffer.getBufferLength());
+                      float distFactor = calculateSpeakerDistanceFactor();
+                      byte[] pcm = toByteArray(sampleBuffer.getBuffer(), sampleBuffer.getBufferLength(), TGConfig.volume * distFactor);
                       activeLine.write(pcm, 0, pcm.length);
                       bitstream.closeFrame();
 
@@ -848,18 +827,16 @@ jobs:
                               continue;
                           }
 
-                          // Spatial distance update for Speaker every 8 frames (~200ms)
                           frameCounter++;
-                          if (frameCounter % 8 == 0) {
-                              float distanceFactor = calculateSpeakerDistanceFactor();
-                              updateLineGain(distanceFactor);
+                          if (frameCounter % 6 == 0) {
+                              distFactor = calculateSpeakerDistanceFactor();
                           }
 
                           header = bitstream.readFrame();
                           if (header == null) break;
 
                           sampleBuffer = (SampleBuffer) decoder.decodeFrame(header, bitstream);
-                          pcm = toByteArray(sampleBuffer.getBuffer(), sampleBuffer.getBufferLength());
+                          pcm = toByteArray(sampleBuffer.getBuffer(), sampleBuffer.getBufferLength(), TGConfig.volume * distFactor);
                           activeLine.write(pcm, 0, pcm.length);
                           bitstream.closeFrame();
                       }
@@ -884,7 +861,7 @@ jobs:
               }
 
               private static float calculateSpeakerDistanceFactor() {
-                  if (speakerPos == null) return 1.0f; // Headphones mode
+                  if (speakerPos == null) return 1.0f;
                   Minecraft mc = Minecraft.getInstance();
                   if (mc.player == null) return 0.0f;
 
@@ -893,14 +870,16 @@ jobs:
                   if (distSq >= maxDist * maxDist) return 0.0f;
 
                   float ratio = 1.0f - (float) (Math.sqrt(distSq) / maxDist);
-                  return ratio * ratio; // Quadratic drop-off for realistic distance falloff
+                  return ratio * ratio;
               }
 
-              private static byte[] toByteArray(short[] samples, int length) {
+              private static byte[] toByteArray(short[] samples, int length, float vol) {
                   byte[] bytes = new byte[length * 2];
                   for (int i = 0; i < length; i++) {
-                      bytes[i * 2] = (byte) (samples[i] & 0xFF);
-                      bytes[i * 2 + 1] = (byte) ((samples[i] >> 8) & 0xFF);
+                      int scaled = Math.round(samples[i] * vol);
+                      scaled = Math.max(-32768, Math.min(32767, scaled));
+                      bytes[i * 2] = (byte) (scaled & 0xFF);
+                      bytes[i * 2 + 1] = (byte) ((scaled >> 8) & 0xFF);
                   }
                   return bytes;
               }
@@ -1061,7 +1040,6 @@ jobs:
                       ServerPlayer sender = ctx.get().getSender();
                       String senderName = sender != null ? sender.getName().getString() : "Игрок";
 
-                      // Broadcast synchronization to all players
                       TGNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(),
                               new PacketSyncMusic(msg.action, msg.trackIndex, msg.speakerPos, senderName));
                   });
@@ -1200,7 +1178,7 @@ jobs:
                   if (mc.player == null) return;
 
                   if (TGKeyBindings.keyOpenGui != null && TGKeyBindings.keyOpenGui.consumeClick()) {
-                      mc.setScreen(new TGMusicScreen(null)); // Open Headphones/Global mode
+                      mc.setScreen(new TGMusicScreen(null));
                   }
                   if (TGKeyBindings.keyVolUp != null && TGKeyBindings.keyVolUp.consumeClick()) {
                       TGPlayer.changeVolume(+0.05f);
@@ -1251,7 +1229,6 @@ jobs:
                   this.clearWidgets();
                   int midX = this.width / 2;
 
-                  // Playback controls (synchronized via server packets!)
                   this.addRenderableWidget(Button.builder(Component.literal("⏮"), b -> {
                       TGNetwork.CHANNEL.sendToServer(new PacketMusicAction(PacketMusicAction.ACTION_PREV, -1, targetSpeakerPos));
                   }).bounds(midX - 90, 48, 25, 20).build());
@@ -1280,7 +1257,6 @@ jobs:
                       this.init();
                   }).bounds(midX + 40, 48, 55, 20).build());
 
-                  // Track list
                   int startIdx = page * TRACKS_PER_PAGE;
                   int y = 78;
 
@@ -1303,7 +1279,6 @@ jobs:
                       y += 24;
                   }
 
-                  // Page controls
                   this.addRenderableWidget(Button.builder(Component.literal("◀ Назад"), b -> {
                       if (page > 0) { page--; this.init(); }
                   }).bounds(midX - 140, 202, 65, 20).build());
@@ -1316,7 +1291,6 @@ jobs:
                       if ((page + 1) * TRACKS_PER_PAGE < TGApi.activePlaylist.size()) { page++; this.init(); }
                   }).bounds(midX - 5, 202, 65, 20).build());
 
-                  // Bottom buttons
                   this.addRenderableWidget(Button.builder(Component.literal("🔄 Обновить"), b -> {
                       TGApi.refreshTracksAsync(status -> this.minecraft.execute(this::init));
                   }).bounds(midX + 65, 202, 80, 20).build());
@@ -1336,7 +1310,7 @@ jobs:
 
                   if (targetSpeakerPos != null) {
                       g.drawCenteredString(this.font, "§6§lМузыкальная колонка §7[" + targetSpeakerPos.getX() + ", " + targetSpeakerPos.getY() + ", " + targetSpeakerPos.getZ() + "]", midX, 10, 0xFFFFFF);
-                      g.drawCenteredString(this.font, "§eРадиус звучания дома: 36 блоков §7(3D звук)", midX, 22, 0xDDDDDD);
+                      g.drawCenteredString(this.font, "§e3D-звук в комнате: радиус 36 блоков", midX, 22, 0xDDDDDD);
                   } else {
                       g.drawCenteredString(this.font, "§6§lTelegram Music Player §7(Наушники / Общий эфир)", midX, 10, 0xFFFFFF);
                       g.drawCenteredString(this.font, "§bСлышно везде. Управлять может каждый!", midX, 22, 0xDDDDDD);
